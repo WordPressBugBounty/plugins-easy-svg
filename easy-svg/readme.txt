@@ -4,7 +4,7 @@ Tags: svg, svg upload, icons, icon block, sanitize
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 5.0.3
+Stable tag: 5.1.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -170,7 +170,7 @@ The function, the constants and the hooks named in this answer and the next two.
 
 `EASY_SVG_API` is an integer that changes only when that surface changes shape. It is 1, the first released shape, and it covers the hardening of icons printed inline: comments, CDATA, HTML that breaks out of the SVG and attributes that load from another server are removed. Compare against it rather than against the plugin version.
 
-`EASY_SVG_PANEL_API` is a second integer, for the Icons panel's extension points: `easy_svg_panel_enqueue` and `easy_svg_panel_menu_tabs`. It is 1. It covers the five labelled areas a tab names with `area`, a tab's own drawing through `icon`, and a capability per tab, which `easy_svg_panel_menu_tabs` carries as `array( 'label' => …, 'capability' => … )` beside the plain label it also accepts; `registerCollections()`, through which an add-on lists its icon collections inside the Icon library tab; a provider's `index()` and `markup()`, so the library lists every icon by name and asks for drawings only for the tiles on screen; an optional `reorder()` that lets the owner drag a provider's collections into their own order; and `copy()`, so an icon from a read-only source is copied into the icon library or a set instead of edited. Its own number because the sanitizer surface and the panel surface move for different reasons, and a filter cannot be asked about (nothing registers one), so an add-on that contributes a menu entry has no way to tell an older plugin apart except by this.
+`EASY_SVG_PANEL_API` is a second integer, for the Icons panel's extension points: `easy_svg_panel_enqueue` and `easy_svg_panel_menu_tabs`. It is 2. Level 2 adds the library route `/library/replace`, which gives an icon a new SVG under the same name. Level 1 covers the five labelled areas a tab names with `area`, a tab's own drawing through `icon`, and a capability per tab, which `easy_svg_panel_menu_tabs` carries as `array( 'label' => …, 'capability' => … )` beside the plain label it also accepts; `registerCollections()`, through which an add-on lists its icon collections inside the Icon library tab; a provider's `index()` and `markup()`, so the library lists every icon by name and asks for drawings only for the tiles on screen; an optional `reorder()` that lets the owner drag a provider's collections into their own order; `copy()`, so an icon from a read-only source is copied into the icon library or a set instead of edited; and, at level 2, `replace({ ref, markup?, attachment?, collection })`, which gives a set icon a new SVG under the same name (exactly one of markup or attachment) and answers `previous`, the old drawing, for Undo. Its own number because the sanitizer surface and the panel surface move for different reasons, and a filter cannot be asked about (nothing registers one), so an add-on that contributes a menu entry has no way to tell an older plugin apart except by this.
 
 The hooks below are part of that surface too, because this plugin's own add-on already depends on two of them. Everything not named here or in those two answers is an internal detail that may be renamed or removed.
 
@@ -208,6 +208,8 @@ The hooks below are part of that surface too, because this plugin's own add-on a
 
 `easy_svg_respect_network_filetypes` (true) decides whether a multisite network's own upload-filetype setting is honoured. Left alone, a network that does not permit SVG keeps not permitting it whatever a single site says. Return false to let a site decide for itself.
 
+`easy_svg_settings_forced` fixes a setting for the whole site, as `array( 'icons' => true )`. Only `icons` can be fixed, and only with a real true or false. The Settings tab then shows that switch as set by the site configuration and does not move it; what the site saved before waits underneath and counts again once the value is no longer fixed.
+
 = For add-on authors: which hooks loosen a security decision? =
 
 Three, and what they cost is worth stating. Nothing in this plugin's settings can switch sanitizing off, so reaching these is a deliberate act of code on a site whose owner accepted the trade.
@@ -231,6 +233,8 @@ Please ask in the [support forum](https://wordpress.org/support/plugin/easy-svg/
 = Where is the source code? =
 
 The PHP ships as written. The settings panel in `build/panel.js` and the hint in `build/hint.js` are compiled with Vite from the React sources, which ship unminified in the `src/` folder of the plugin. The package.json, package-lock.json, vite.config.js and the fonts in `public/` ship too, so `npm ci && npm run build` in the plugin folder builds them again.
+
+Every released version is also on [GitHub](https://github.com/unleash-wp/easy-svg-plugin), where you can report bugs in the issues and send pull requests. Please report security problems only through Patchstack.
 
 == Credits ==
 
@@ -256,6 +260,20 @@ Easy SVG is built on these open source projects. Thank you.
 5. SVG files in the media library, with a preview like any other image.
 
 == Changelog ==
+
+= 5.1.0 (2026-12-01) =
+* New: drag an icon onto Trash to delete it, after the usual question. Picked icons on other pages go too.
+* New: a site configuration can fix the icon manager switch, and the Settings tab says so.
+* New: a panel tab left open across an update asks for a reload.
+* New: Replace SVG gives an icon a new drawing under the same name, from a file, a drop or the Media Library, with Undo. Pages that use the icon show the new drawing.
+* New: the drawing an icon had before its first replacement is kept as a revision, at most five per icon.
+* Changed: a file dropped or SVG code pasted on the Trash view goes to the library.
+* Changed: the + in the Trash or a read-only collection opens the library add area.
+* Changed: an icon added with a name of its own keeps it.
+* Changed: loading placeholders have the shape of the loaded screen.
+* Changed: WPML and Polylang leave the icon library untranslated (wpml-config.xml).
+* Fixed: with Polylang's media translation, deleting one translation of an SVG no longer deletes the file the other languages still use.
+* Security: the panel build key is only sent to users who may open the panel.
 
 = 5.0.3 (2026-11-27) =
 * New: icons of your own sets can be copied into the library, or moved there by dragging them onto Library.
@@ -339,6 +357,9 @@ Easy SVG is built on these open source projects. Thank you.
 Older versions: see the "Advanced View" of this plugin on WordPress.org.
 
 == Upgrade Notice ==
+
+= 5.1.0 =
+Replace SVG gives an icon a new drawing under the same name, with Undo; drag icons onto Trash to delete them.
 
 = 5.0.3 =
 Moved and deleted icons leave the library at once; set icons can be copied into the library.

@@ -53,6 +53,8 @@ function easy_svg_uninstall_site() {
     delete_option( 'easy_svg_icons_stroked' );
     delete_option( 'easy_svg_icon_files_guarded' );
     delete_option( 'easy_svg_blocked_swept' );
+    delete_option( 'easy_svg_meta_file_done' );
+    delete_option( 'easy_svg_meta_file_after' );
     delete_option( 'easy_svg_kept_css_retired' );
 
     // The drawings handed to core as files; nothing else lives in these folders.

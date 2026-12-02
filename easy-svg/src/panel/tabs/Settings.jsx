@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Stack } from '@chakra-ui/react'
 import { __ } from '@wordpress/i18n'
-import { MainSwitch, SaveState, SkeletonRows, Toast, UndoToast, useAutosave } from '../../ui.jsx'
+import { LoadingShape, MainSwitch, SaveState, SkeletonMainSwitch, Toast, UndoToast, useAutosave } from '../../ui.jsx'
 import { LuShapes } from 'react-icons/lu'
 import { Notice } from '../parts.jsx'
 import { makeApi } from '../api.js'
@@ -11,6 +11,9 @@ import { makeApi } from '../api.js'
 const normalize = (s) => ({
   icons: !!s?.icons,
 })
+
+// Switches the site configuration fixes; they show their value and do not move.
+const lockedOf = (s) => (Array.isArray(s?.locked) ? s.locked : [])
 
 export default function Settings({ ctx }) {
   const api = makeApi(ctx)
@@ -30,6 +33,7 @@ export default function Settings({ ctx }) {
 
   const [err, setErr] = useState('')
   const [note, setNote] = useState('')
+  const [locked, setLocked] = useState([])
 
   // Aborted on unmount: two loads can resolve out of order and leave the form on pre-save values.
   useEffect(() => {
@@ -37,6 +41,7 @@ export default function Settings({ ctx }) {
     api
       .get('/settings', { signal: ac.signal })
       .then((data) => {
+        setLocked(lockedOf(data))
         auto.prime(normalize(data))
       })
       .catch((e) => {
@@ -53,9 +58,9 @@ export default function Settings({ ctx }) {
   }
   if (!form) {
     return (
-      <Stack gap="5">
-        <SkeletonRows rows={3} />
-      </Stack>
+      <LoadingShape label={__('Loading…', 'easy-svg')}>
+        <SkeletonMainSwitch />
+      </LoadingShape>
     )
   }
 
@@ -89,9 +94,14 @@ export default function Settings({ ctx }) {
         id="esw-setting-icons"
         checked={!!form.icons}
         onChange={(v) => toggle('icons', v)}
+        disabled={locked.includes('icons')}
         icon={<LuShapes />}
         label={__('Manage icons', 'easy-svg')}
-        description={__('Shows your icons and the Icon block.', 'easy-svg')}
+        description={
+          locked.includes('icons')
+            ? __('Set by the site configuration, so it cannot be changed here.', 'easy-svg')
+            : __('Shows your icons and the Icon block.', 'easy-svg')
+        }
       />
 
       {err ? <Notice bad role="alert">{err}</Notice> : null}

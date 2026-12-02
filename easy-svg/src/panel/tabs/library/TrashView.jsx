@@ -1,6 +1,6 @@
 import { Button, Flex, SimpleGrid, Stack, Text, Heading } from '@chakra-ui/react'
 import { __, _n, sprintf } from '@wordpress/i18n'
-import { EmptyState as Nothing } from '../../../ui.jsx'
+import { EmptyState as Nothing, LoadingShape } from '../../../ui.jsx'
 import { SkeletonTiles } from './Skeleton.jsx'
 import { Notice } from '../../parts.jsx'
 import { IconTile } from './IconTile.jsx'
@@ -33,7 +33,7 @@ export function trashBodyView({
 }) {
   return (
     <Stack gap="6">
-      {null === trash ? <SkeletonTiles count={4} /> : null}
+      {null === trash ? <LoadingShape label={__('Loading…', 'easy-svg')}><SkeletonTiles count={4} /></LoadingShape> : null}
       {trash?.error ? (
         <Notice bad role="alert" data-trash-failed title={__('The icons in the trash could not be loaded.', 'easy-svg')} retry={__('Try again', 'easy-svg')} onRetry={loadTrash}>
           {trash.error}

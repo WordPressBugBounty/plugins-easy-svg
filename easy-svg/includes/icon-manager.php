@@ -18,6 +18,15 @@ const EASY_SVG_ICON_CACHE = 'easy_svg_icons';
 
 const EASY_SVG_ICON_VERSION = 'easy_svg_icons_version';
 
+// Each rename or redraw stores the whole SVG as a revision, so an unlimited site would keep them all.
+const EASY_SVG_ICON_REVISIONS = 5;
+
+// A site that keeps unlimited (-1) or more than the cap gets the cap; a site that keeps 0 keeps none.
+function easy_svg_icon_revisions_to_keep( $num ) {
+    $num = (int) $num;
+    return $num < 0 || $num > EASY_SVG_ICON_REVISIONS ? EASY_SVG_ICON_REVISIONS : $num;
+}
+
 // Private in every direction: an icon is editor markup, and the Icons panel is its only interface.
 function easy_svg_icon_store_args( $cap ) {
     $caps = array( 'edit_post', 'read_post', 'delete_post', 'edit_posts', 'edit_others_posts', 'delete_posts', 'publish_posts', 'read_private_posts', 'create_posts', 'read', 'delete_private_posts', 'delete_published_posts', 'delete_others_posts', 'edit_private_posts', 'edit_published_posts' );
@@ -45,11 +54,14 @@ function easy_svg_register_icon_store() {
         return;
     }
 
+    // Core asks this per save, so the cap has to be on the filter, not only in the settings.
+    add_filter( 'wp_' . EASY_SVG_ICON_POST_TYPE . '_revisions_to_keep', 'easy_svg_icon_revisions_to_keep' );
     register_post_type(
         EASY_SVG_ICON_POST_TYPE,
         array_merge(
             easy_svg_icon_store_args( EASY_SVG_ICON_CAP ),
-            array( 'supports' => array( 'title', 'editor' ) )
+            // So a redraw keeps the drawing it replaced.
+            array( 'supports' => array( 'title', 'editor', 'revisions' ) )
         )
     );
 }
@@ -948,7 +960,7 @@ function easy_svg_add_icon( $label, $markup ) {
 
 // wp_insert_post() appends -2 to a taken slug, so the slug must be read off the stored post, never derived from the label.
 /** @return array{state:string, id:int, slug:string, wanted?:string} */
-function easy_svg_add_icon_result( $label, $markup ) {
+function easy_svg_add_icon_result( $label, $markup, $name = '' ) {
     $refused = static function ( string $state ): array {
         return array(
             'state' => $state,
@@ -973,6 +985,11 @@ function easy_svg_add_icon_result( $label, $markup ) {
 
     if ( 'ok' !== $decision['state'] ) {
         return $refused( $decision['state'] );
+    }
+    // A caller that knows the icon's address (a set icon moved in) keeps it, cleaned as a label is.
+    $own = '' === trim( (string) $name ) ? '' : easy_svg_icon_slug( (string) $name );
+    if ( '' !== $own ) {
+        $decision['slug'] = $own;
     }
 
     // Slashed, because wp_insert_post() unslashes; WP_Error asked for so "Icon added." is never said about no icon.

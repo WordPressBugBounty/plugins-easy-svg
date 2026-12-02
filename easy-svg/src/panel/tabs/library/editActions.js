@@ -178,6 +178,36 @@ export function editActions({
       setBusy(false)
     }
   }
+  // `choice` is { markup } or { attachment }; a media file is read on the server, never fetched here.
+  // Errors are thrown to the dialog, which shows them; the page line stays clear. Undo sends the old drawing back.
+  async function replaceIcon(ic, choice) {
+    setBusy(true)
+    try {
+      if (ic.source) {
+        const call = (given) => ic.source.provider.replace({ ref: refOf(ic), ...given, collection: ic.source })
+        const done = await call(choice)
+        const previous = done?.previous || ''
+        closeDetails()
+        setMoved({
+          message: done?.message || __('Icon replaced.', 'easy-svg'),
+          undo: previous ? async () => { await call({ markup: previous }) } : null,
+        })
+        return
+      }
+      const res = await api.post('/library/replace', { id: ic.id, ...choice, limit: keep() })
+      take(res)
+      // As rename and move do: the details close, so the toast's Undo is in reach.
+      closeDetails()
+      const previous = res?.replaced?.previous || ''
+      setMoved({
+        message: __('Icon replaced.', 'easy-svg'),
+        undo: previous ? async () => { take(await api.post('/library/replace', { id: ic.id, markup: previous, limit: keep() })) } : null,
+      })
+    } finally {
+      reloadCollections.current()
+      setBusy(false)
+    }
+  }
   async function copyCall(ic, form = 'php') {
     // A collection's icon is called by its full address; a library icon by
     // its slug, which is what the free collection answers to.
@@ -197,6 +227,6 @@ export function editActions({
   }
   return {
     openDetails, closeDetails, openMove, confirmMove, switchIcons, removeIcon, toggleAll, togglePicked, rename,
-    copyCall,
+    copyCall, replaceIcon,
   }
 }

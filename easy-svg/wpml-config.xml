@@ -1,0 +1,6 @@
+<wpml-config>
+	<!-- The icon library serves every language; translating it would hide icons on pages in other languages. Polylang reads this file too. -->
+	<custom-types>
+		<custom-type translate="0">esw_icon</custom-type>
+	</custom-types>
+</wpml-config>

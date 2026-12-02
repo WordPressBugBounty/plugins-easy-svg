@@ -53,7 +53,7 @@ export function openRowMenu(row, box) {
 }
 
 // One row of the rail. `menu` names what its menu holds, so the row draws again only when that changes.
-export const RailRow = memo(function RailRow({ entry, chosen, lit, over, picked, sortId, dropId, busy, menu, act }) {
+export const RailRow = memo(function RailRow({ entry, chosen, lit, danger = false, over, picked, sortId, dropId, busy, menu, act }) {
   const c = entry.collection
   const Row = sortId ? SortRow : DropItem
   const canRenameRow = !!c && !c.readonly && 'function' === typeof c.provider?.rename
@@ -133,7 +133,21 @@ export const RailRow = memo(function RailRow({ entry, chosen, lit, over, picked,
             ? entry.id
             : entry.label
       }
-      {...(over && lit ? { bg: 'colorPalette.subtle' } : {})}
+      {...(over && lit && !danger ? { bg: 'colorPalette.subtle' } : {})}
+      // While it takes the drag Trash looks like the Empty trash button (red outline recipe); under the pointer, that button's hover.
+      {...(danger && lit
+        ? {
+            'data-trash-drop': '',
+            colorPalette: 'red',
+            bg: over ? 'colorPalette.subtle' : 'ui.surface',
+            color: 'colorPalette.fg',
+            fontWeight: 'medium',
+            borderWidth: 'ui.hair',
+            borderColor: over ? 'colorPalette.fg' : 'colorPalette.border',
+            borderRadius: 'l2',
+            _hover: { bg: 'colorPalette.subtle' },
+          }
+        : {})}
       {...(picked ? { 'data-picked': '', bg: 'ui.menuHover', color: 'ui.heading', fontWeight: 'medium', _hover: { bg: 'ui.menuHover' } } : {})}
     >
       <SetHandle />
@@ -160,7 +174,10 @@ export const RailRow = memo(function RailRow({ entry, chosen, lit, over, picked,
           <LockGlyph />
         </Box>
       ) : null}
-      {lit && over ? (
+      {lit && over && danger ? (
+        <VisuallyHidden>{__('Delete', 'easy-svg')}</VisuallyHidden>
+      ) : null}
+      {lit && over && !danger ? (
         <Text as="span" flexShrink="0" fontSize="ui.body" fontWeight="bold" color="ui.primary">
           {__('Drop here', 'easy-svg')}
         </Text>

@@ -15,8 +15,8 @@ function easy_svg_icons_hint_stage( string $dismissed ): string {
 }
 
 // Pure, so every condition is tested without WordPress.
-function easy_svg_icons_hint_visible( string $screen_id, bool $can, bool $icons_on, bool $dismissed ): bool {
-	if ( ! $can || $icons_on || $dismissed ) {
+function easy_svg_icons_hint_visible( string $screen_id, bool $can, bool $icons_on, bool $dismissed, bool $locked = false ): bool {
+	if ( ! $can || $icons_on || $dismissed || $locked ) {
 		return false;
 	}
 	return 'plugins' === $screen_id;
@@ -26,7 +26,7 @@ function easy_svg_icons_hint_enable( bool $nonce_ok, bool $can ): bool {
 	if ( ! $nonce_ok || ! $can ) {
 		return false;
 	}
-	update_option( EASY_SVG_SETTINGS_OPTION, easy_svg_sanitize_settings( array( 'icons' => true ) + easy_svg_settings() ) );
+	update_option( EASY_SVG_SETTINGS_OPTION, easy_svg_sanitize_settings( array( 'icons' => true ) + easy_svg_settings_saved() ) );
 	return true;
 }
 
@@ -47,7 +47,7 @@ function easy_svg_icons_hint_shows(): bool {
 	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 	$id     = is_object( $screen ) ? (string) $screen->id : '';
 	// It points at the Icon block, which WordPress before 7.1 does not have.
-	return easy_svg_icons_supported() && easy_svg_icons_hint_visible( $id, current_user_can( 'manage_options' ), easy_svg_feature_enabled( 'icons' ), 'hidden' === easy_svg_icons_hint_user_stage() );
+	return easy_svg_icons_supported() && easy_svg_icons_hint_visible( $id, current_user_can( 'manage_options' ), easy_svg_feature_enabled( 'icons' ), 'hidden' === easy_svg_icons_hint_user_stage(), in_array( 'icons', easy_svg_settings_locked(), true ) );
 }
 
 function easy_svg_icons_hint_copy(): array {

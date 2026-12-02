@@ -21,13 +21,14 @@ import { LuCheck, LuEyeOff, LuPencil, LuX } from 'react-icons/lu'
 import { __, sprintf } from '@wordpress/i18n'
 import { LockGlyph, isLocked, lockedBy } from '../../origin.js'
 import { sanitizeSvg, scopeSvgIds, CHECKER, callForms, nameOf, refOf, CopyGlyph, TrashGlyph } from './helpers.js'
-import { libraryCopierOf } from './library-logic.js'
+import { canReplace, libraryCopierOf } from './library-logic.js'
+import { ReplaceDialog, keepForMedia } from './ReplaceDialog.jsx'
 import { DetailRow, Hold, PickOne } from './widgets.jsx'
 
 export function detailsDialogView({
   busy, closeDetails, copierOf, copyTargetsOf, copyTo, ctx, detailCover, detailIc, details, draftName,
   focusIfLost, giveBack, lastDetail, moveTo, openMove, railCache, remember, removeIcon, rename, setDetails,
-  setDraftName, switchIcons, libraryTarget, targets,
+  setDraftName, switchIcons, libraryTarget, targets, replacing, setReplacing, replaceIcon,
 }) {
   // Where the clipboard API is missing, the text still sits selectable in the field.
   const copyField = (key, fieldLabel, text, help) => (
@@ -87,6 +88,8 @@ export function detailsDialogView({
         // open; closing it first blurred the field, and the blur saved. The
         // dialog sees the key before the field does, so it cancels for it.
         onEscapeKeyDown={(e) => {
+          keepForMedia(e)
+          if (e.defaultPrevented) return
           const field = e.target?.closest?.('[data-scope=editable][data-part=input]')
           if (field) {
             e.preventDefault()
@@ -98,6 +101,8 @@ export function detailsDialogView({
         size={{ base: 'full', md: 'lg' }}
         // Not portalled: the panel's type and tokens are scoped to its subtree.
         modal
+        onPointerDownOutside={keepForMedia}
+        onFocusOutside={(e) => e.preventDefault()}
       >
         <Dialog.Backdrop />
         <Dialog.Positioner top={{ base: OVERLAY_TOP, md: '0' }} bottom="0" h={{ base: 'auto', md: '100dvh' }} style={detailCover}>
@@ -234,6 +239,11 @@ export function detailsDialogView({
                       ) : null}
                     </Editable.Root>
                   </DetailRow>
+                  {canReplace(ic) ? (
+                    <HStack data-detail-replace ms={{ sm: 'calc({sizes.28} + {spacing.4})' }}>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => setReplacing(ic)}>{__('Replace SVG', 'easy-svg')}</Button>
+                    </HStack>
+                  ) : null}
 
                   {copyField('address', __('Icon ID', 'easy-svg'), refOf(ic))}
                   {/* The shortcode here; PHP and the block call stay in the tile's Copy menu. */}
@@ -326,6 +336,7 @@ export function detailsDialogView({
             </Hold>
           </Dialog.Content>
         </Dialog.Positioner>
+        <ReplaceDialog ic={replacing} busy={busy} onClose={() => setReplacing(null)} replaceIcon={replaceIcon} />
       </Dialog.Root>
     )
   })() : null

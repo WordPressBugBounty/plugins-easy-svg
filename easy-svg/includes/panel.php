@@ -185,8 +185,10 @@ function easy_svg_panel_hold_scripts(): void {
 	foreach ( $held as $handle ) {
 		$scripts->dequeue( $handle );
 	}
+	// data-media says the hold carries wp.media, so the panel only offers the Media Library when it can load.
+	$media = in_array( 'media-editor', $held, true ) ? ' data-media' : '';
 	// The JSON's < and & are hexed, so it cannot close the element it sits in.
-	printf( '<script type="application/json" data-easy-svg-held>%s</script>', $json ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- see above.
+	printf( '<script type="application/json" data-easy-svg-held%s>%s</script>', $media, $json ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- see above.
 }
 add_action( 'rest_api_init', 'easy_svg_panel_rest' );
 
@@ -510,6 +512,8 @@ function easy_svg_panel_assets( $hook ): void {
 		array(
 			// The constant itself, so the PHP and JS sides cannot drift apart.
 			'panelApi'     => (int) EASY_SVG_PANEL_API,
+			// Compared with every answer's X-Easy-Svg-Build, so a tab left open across an update says so.
+			'build'        => easy_svg_panel_build_now(),
 			// The verdict is PHP's; the screen only draws it, and every REST route still checks for itself.
 			'tabCaps'      => easy_svg_panel_tab_capabilities(),
 			'codeEditor'   => false === $code_editor ? null : $code_editor,
@@ -752,6 +756,28 @@ function easy_svg_panel_rest(): void {
 					'description' => __( 'The new visible name. The slug is not touched.', 'easy-svg' ),
 				),
 				'limit' => $limit_arg,
+			),
+		)
+	);
+	register_rest_route(
+		'easy-svg/v1',
+		'/library/replace',
+		array(
+			'methods'             => 'POST',
+			'permission_callback' => $perm,
+			'callback'            => 'easy_svg_panel_library_replace',
+			'args'                => array(
+				'id'         => $id_arg,
+				'markup'     => array(
+					'type'        => 'string',
+					'description' => __( 'The new SVG. Sanitized and hardened as on add; the name and slug stay.', 'easy-svg' ),
+				),
+				// Read on the server, as /library/media does: an offloaded library blocks a browser fetch.
+				'attachment' => array(
+					'type'        => 'integer',
+					'description' => __( 'A media library SVG to use instead of markup.', 'easy-svg' ),
+				),
+				'limit'      => $limit_arg,
 			),
 		)
 	);
@@ -1081,6 +1107,16 @@ function easy_svg_path_in_uploads( string $path ): bool {
 
 /** @return array{state:string, id?:int, slug?:string, wanted?:string} */
 function easy_svg_panel_media_add( int $id ): array {
+	$read = easy_svg_panel_media_read( $id );
+	if ( ! isset( $read['markup'] ) ) {
+		return $read;
+	}
+	return easy_svg_add_icon_result( sanitize_text_field( (string) get_the_title( $id ) ), $read['markup'] );
+}
+
+// One reader for add and replace: the same permission, type, place and size checks before any byte is read.
+/** @return array{state:string, markup?:string} */
+function easy_svg_panel_media_read( int $id ): array {
 	$post = $id > 0 ? get_post( $id ) : null;
 	// Any id reaches this route, and a privacy request's title is an email core keeps from site admins: only a readable attachment exists here.
 	if ( ! $post || 'attachment' !== $post->post_type || ! current_user_can( 'read_post', $id ) ) {
@@ -1101,7 +1137,7 @@ function easy_svg_panel_media_add( int $id ): array {
 	if ( ! is_string( $markup ) ) {
 		return array( 'state' => 'no_file' );
 	}
-	return easy_svg_add_icon_result( sanitize_text_field( (string) get_the_title( $id ) ), $markup );
+	return array( 'state' => 'read', 'markup' => $markup );
 }
 
 /**
@@ -1142,6 +1178,55 @@ function easy_svg_panel_library_rename( $request ) {
 	}
 
 	return new WP_REST_Response( easy_svg_panel_library_payload( '', 0, easy_svg_panel_request_limit( $request ) ) );
+}
+
+// The slug stays; only the drawing changes. `previous` is what undo sends back through this same route.
+function easy_svg_panel_library_replace( $request ) {
+	$off = easy_svg_panel_library_closed();
+	if ( null !== $off ) {
+		return $off;
+	}
+	$id   = max( 0, (int) $request->get_param( 'id' ) );
+	$post = easy_svg_icon_post( $id );
+	if ( null === $post ) {
+		return new WP_Error( 'easy_svg_no_icon', __( 'Icon not found.', 'easy-svg' ), array( 'status' => 404 ) );
+	}
+	// A missing sanitiser also reads as 'refused' below, which would blame the file.
+	if ( ! function_exists( 'easy_svg_sanitizer' ) || null === easy_svg_sanitizer() ) {
+		return new WP_Error( 'easy_svg_replace_failed', easy_svg_panel_add_message( 'no_sanitizer' ), array( 'status' => 422 ) );
+	}
+	$markup     = $request->get_param( 'markup' );
+	$attachment = $request->get_param( 'attachment' );
+	if ( ( null === $markup ) === ( null === $attachment ) ) {
+		return new WP_Error( 'easy_svg_bad_svg', __( 'Send either markup or an attachment.', 'easy-svg' ), array( 'status' => 400 ) );
+	}
+	if ( null !== $attachment ) {
+		$read = easy_svg_panel_media_read( max( 0, (int) $attachment ) );
+		if ( ! isset( $read['markup'] ) ) {
+			return new WP_Error( 'easy_svg_bad_svg', easy_svg_panel_add_message( $read['state'] ), array( 'status' => 400 ) );
+		}
+		$markup = $read['markup'];
+	}
+	$previous = easy_svg_hardened_once( (string) $post->post_content );
+	$state    = easy_svg_update_icon_markup( $id, (string) $markup );
+	if ( 'no_markup' === $state ) {
+		return new WP_Error( 'easy_svg_bad_svg', easy_svg_panel_add_message( 'empty' ), array( 'status' => 400 ) );
+	}
+	if ( 'refused' === $state ) {
+		return new WP_Error( 'easy_svg_bad_svg', easy_svg_panel_add_message( 'not_saved' ), array( 'status' => 400 ) );
+	}
+	$now = 'updated' === $state ? easy_svg_icon_post( $id ) : null;
+	if ( null === $now ) {
+		return new WP_Error( 'easy_svg_replace_failed', __( 'The icon could not be replaced.', 'easy-svg' ), array( 'status' => 500 ) );
+	}
+	$payload             = easy_svg_panel_library_payload( '', 0, easy_svg_panel_request_limit( $request ) );
+	$payload['replaced'] = array(
+		'id'       => $id,
+		'slug'     => (string) $now->post_name,
+		'content'  => easy_svg_hardened_once( (string) $now->post_content ),
+		'previous' => $previous,
+	);
+	return new WP_REST_Response( $payload );
 }
 
 function easy_svg_panel_library_delete( $request ) {
@@ -1310,14 +1395,20 @@ function easy_svg_panel_rest_permission(): bool {
 	return current_user_can( 'manage_options' );
 }
 
+// `locked` names what the site configuration fixes, so the panel can say why a switch does not move.
+function easy_svg_panel_settings_answer(): array {
+	return easy_svg_settings() + array( 'locked' => easy_svg_settings_locked() );
+}
+
 function easy_svg_panel_settings_get( $request ) {
-	return new WP_REST_Response( easy_svg_settings() );
+	return new WP_REST_Response( easy_svg_panel_settings_answer() );
 }
 
 // Sanitising and the size cap are always on and are not toggles here.
 function easy_svg_panel_settings_post( $request ) {
-	$body = (array) $request->get_json_params();
+	// A locked key is not written: the stored value waits underneath, so lifting the lock brings it back.
+	$body = array_diff_key( (array) $request->get_json_params(), array_flip( easy_svg_settings_locked() ) );
 	// Merged onto what is stored, not the defaults, or a partial write would switch the keys it never named off.
-	update_option( EASY_SVG_SETTINGS_OPTION, easy_svg_sanitize_settings( array_merge( easy_svg_settings(), $body ) ) );
-	return new WP_REST_Response( easy_svg_settings() );
+	update_option( EASY_SVG_SETTINGS_OPTION, easy_svg_sanitize_settings( array_merge( easy_svg_settings_saved(), $body ) ) );
+	return new WP_REST_Response( easy_svg_panel_settings_answer() );
 }

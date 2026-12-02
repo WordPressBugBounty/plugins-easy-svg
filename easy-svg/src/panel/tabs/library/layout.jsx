@@ -18,13 +18,13 @@ import { snapCenterToCursor } from '@dnd-kit/modifiers'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { isSortId, railCollide } from '../../rail-sort.jsx'
 import { __, _n, sprintf } from '@wordpress/i18n'
-import { EmptyState as Nothing, useToastLift } from '../../../ui.jsx'
+import { EmptyState as Nothing, LoadingShape, useToastLift } from '../../../ui.jsx'
 import { SkeletonTiles } from './Skeleton.jsx'
 import { BatchProgress } from './BatchProgress.jsx'
 import { IconTile } from './IconTile.jsx'
 import { callForms, refOf, STICKY_BAR, UploadGlyph, TRASH_VIEW, GRID_COLUMNS } from './helpers.js'
 import { DragPicture } from './widgets.jsx'
-import { dropAnimation, landedRefs, libraryCopierOf } from './library-logic.js'
+import { canReplace, dropAnimation, landedRefs, libraryCopierOf, trashPlan, trashTakes } from './library-logic.js'
 
 // The library's own toast joins the kit's stack, so it never covers a toast another screen part shows.
 function LiftedToast(props) {
@@ -42,14 +42,14 @@ function LiftedToast(props) {
 
 export function libraryLayoutView({
   activeDrag, addFromMedia, bulkActions, busy, collectionTiles, copierOf, copyCall, copyTargetsOf, copyTo, ctx,
-  deleteDialog, deleteSetDialog, detailsDialog, dropOver, droppedOnSet, emptyHere, err, exportDialog, fileInput,
+  deleteDialog, deleteSetDialog, detailsDialog, replaceDialog, openReplace, dropOver, droppedOnSet, emptyHere, err, exportDialog, fileInput,
   dropMove, flipFrom, grid, headerAction, importSetDialog, noSvgNotice, messages, moveDialog, moved, needMore, openDetails,
   openMove, openTrash, orderSaid, pageItems, pager, pasteDialog, pasteLabel, picked, pickedTiles, progress,
-  query, railDrawer, railInline, remember, removeIcon, renameSetDialog, reorderSets, reportBox, ruleRenameDialog,
+  query, railDrawer, railInline, remember, removeIcon, removePicked, renameSetDialog, reorderSets, reportBox, ruleRenameDialog,
   searching, libraryTarget, selecting, sensors, setActiveDrag, setDragging, setDropOver, setErr, setLanded, setMoved,
   setPasting, setQuery, setStatus, setUploadOpen, shown, sidebar, snapTiles, sortIds, sortedById,
   status, stickyRef, switchIcons, targets, templatesDialog, tiles, toastTrash, toastUndo, togglePicked,
-  toolDrawer, toolbar, trashBody, trashHead, trashOpen, undoMove, uploadOpen, view, working,
+  toolDrawer, toolbar, trashBody, trashHead, trashOpen, undoMove, uploadButtonRef, uploadOpen, view, working,
 }) {
   return (
     <Stack gap="4" colorPalette="brand">
@@ -177,6 +177,25 @@ export function libraryLayoutView({
             reorderSets(String(active.id), over ? String(over.id) : '')
             return
           }
+          // On Trash nothing leaves yet: the delete is asked first, as from the menu.
+          if (`set:${TRASH_VIEW}` === String(over?.id)) {
+            const plan = trashPlan({ refs: activeDrag?.refs || [], pickedTiles, shown, collectionTiles, view })
+            // No fly-back behind the question; a refused drop slides home and says why.
+            droppedOnSet.current = !!plan
+            flipFrom.current = snapTiles()
+            document.body.style.cursor = ''
+            setActiveDrag(null)
+            setDragging(false)
+            setDropOver(null)
+            if (!plan) {
+              setStatus(__('Only icons you can delete go to the trash.', 'easy-svg'))
+            } else if ('one' === plan.kind) {
+              removeIcon(plan.ic)
+            } else {
+              removePicked()
+            }
+            return
+          }
           const dropped = 'set:library' === String(over?.id) ? libraryTarget((activeDrag?.refs || []).map((ref) => collectionTiles.find((ic) => refOf(ic) === ref) || {})) : null
           const target = over ? dropped || targets.find((c) => `set:${c.id}` === String(over.id)) : null
           const refs = activeDrag?.refs || []
@@ -286,7 +305,7 @@ export function libraryLayoutView({
                 <Stack data-empty-library={emptyHere ? '' : undefined} gap="3" align="center">
                   <Text as="span" fontSize="ui.2xl" fontWeight="normal" color="ui.heading">{__('Drop files to upload', 'easy-svg')}</Text>
                   <Text as="span" fontSize="ui.body" color="ui.text">{__('or', 'easy-svg')}</Text>
-                  <Button data-upload-button variant="outline" size="lg" px="9" fontSize="ui.md" bg="ui.surface" borderColor="ui.primary" color="ui.primary" disabled={busy} onClick={addFromMedia}>
+                  <Button ref={uploadButtonRef} data-upload-button variant="outline" size="lg" px="9" fontSize="ui.md" bg="ui.surface" borderColor="ui.primary" color="ui.primary" disabled={busy} onClick={addFromMedia}>
                     {__('Upload', 'easy-svg')}
                   </Button>
                 </Stack>
@@ -311,7 +330,7 @@ export function libraryLayoutView({
               ic={ic}
               busy={busy}
               // Only with the sets in sight: below lg they sit in a closed drawer, and Move takes over.
-              canDrag={railInline && (targets.length > 0 || !!libraryTarget([ic])) && !ic.source?.readonly}
+              canDrag={railInline && (targets.length > 0 || !!libraryTarget([ic]) || (!!ctx.canManage && TRASH_VIEW !== view && trashTakes([ic]))) && !ic.source?.readonly}
               selecting={selecting}
               picked={picked.has(ic.id)}
               bulk={picked.has(ic.id) && picked.size > 1 ? bulkActions : null}
@@ -320,6 +339,7 @@ export function libraryLayoutView({
               onSwitch={!ic.source || ic.canSwitch ? () => switchIcons([ic], !ic.off) : null}
               onOpen={() => openDetails(ic)}
               onRename={ic.readonly && !ic.canRename ? null : () => openDetails(ic, 'name')}
+              replaceSvg={canReplace(ic) ? () => openReplace(ic) : null}
               onCopy={(form) => copyCall(ic, form)}
               forms={callForms(ic, ctx.iconBlock)}
               onCopyLibrary={libraryCopierOf([ic]) ? () => copyTo(libraryCopierOf([ic]), 'easy-svg', [refOf(ic)]) : null}
@@ -338,7 +358,7 @@ export function libraryLayoutView({
 
           {/* A real <button> as the last tile, so the keyboard reaches it. */}
         </SimpleGrid>
-        {needMore ? <Box pt="3"><SkeletonTiles count={4} /></Box> : null}
+        {needMore ? <LoadingShape pt="3" label={__('Loading…', 'easy-svg')}><SkeletonTiles count={4} /></LoadingShape> : null}
         {/* Stays in reach at the bottom of the window: with dozens of pages, scrolling down for it each time is the slow part. */}
         {pager ? <Flex data-pager-bar position="sticky" bottom="var(--esw-foot-h, 0)" zIndex="4" mt="5" py="3" justify="center" bg="ui.bg" css={{ '&::before': { content: '""', position: 'absolute', insetInline: '0', bottom: '100%', height: '14', pointerEvents: 'none', bgImage: 'linear-gradient(to bottom, transparent, {colors.ui.bg})' } }}>{pager}</Flex> : null}
 
@@ -399,6 +419,7 @@ export function libraryLayoutView({
       {templatesDialog}
       {ruleRenameDialog}
       {detailsDialog}
+      {replaceDialog}
       {moveDialog}
       {exportDialog}
       {renameSetDialog}

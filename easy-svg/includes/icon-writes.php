@@ -45,6 +45,21 @@ function easy_svg_icon_saved( $updated ) {
     return true;
 }
 
+// The insert itself leaves no revision of the drawing it was added with. May keep none, per the site's revision limit.
+function easy_svg_keep_first_drawing( $id ) {
+    $post = easy_svg_icon_post( $id );
+    if ( null === $post || ! function_exists( 'wp_revisions_enabled' ) || ! function_exists( 'wp_get_post_revisions' ) || ! function_exists( '_wp_put_post_revision' ) ) {
+        return false;
+    }
+    if ( ! wp_revisions_enabled( $post ) || array() !== wp_get_post_revisions( (int) $id, array( 'fields' => 'ids', 'posts_per_page' => 1 ) ) ) {
+        return false;
+    }
+
+    // Core's revision write is a plain insert, but kses would still strip the SVG for users without unfiltered_html.
+    $revision = easy_svg_without_kses( static fn() => _wp_put_post_revision( $post ) );
+    return is_int( $revision ) && $revision > 0;
+}
+
 // Never touches the slug or the title: this changes the drawing, not which icon it is.
 function easy_svg_update_icon_markup( $id, $markup ) {
     $post = easy_svg_icon_post( $id );
@@ -74,6 +89,9 @@ function easy_svg_update_icon_markup( $id, $markup ) {
     if ( 'ok' !== $decision['state'] ) {
         return 'refused';
     }
+
+    // Only a change that is going to be saved keeps the old drawing; a refusal above writes nothing.
+    easy_svg_keep_first_drawing( $id );
 
     $updated = easy_svg_without_kses(
         static fn() => wp_update_post(

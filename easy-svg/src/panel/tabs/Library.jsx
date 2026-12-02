@@ -6,7 +6,7 @@ import { sortIdOf } from '../rail-sort.jsx'
 import { useBarCover } from '../overlay-top.js'
 import { LuLibrary } from 'react-icons/lu'
 import { __, _x, sprintf } from '@wordpress/i18n'
-import { SearchField } from '../../ui.jsx'
+import { LoadingShape, SearchField } from '../../ui.jsx'
 import { SkeletonLibrary } from './library/Skeleton.jsx'
 import { Notice, ReportList } from '../parts.jsx'
 import { makeApi } from '../api.js'
@@ -33,7 +33,7 @@ import {
 } from './library/helpers.js'
 import { Tip } from './library/widgets.jsx'
 import { entryOf } from './library/RailRow.jsx'
-import { allPickedIn, emptyHere as isEmptyHere, everyIcon, gridView, libraryCopierOf, libraryMoverOf, unland } from './library/library-logic.js'
+import { addTarget, openDialogIn, trashPlan, allPickedIn, emptyHere as isEmptyHere, everyIcon, gridView, libraryCopierOf, libraryMoverOf, unland } from './library/library-logic.js'
 import { LibraryOff } from './library/LibraryOff.jsx'
 import {
   deleteDialogView,
@@ -44,6 +44,7 @@ import {
   messagesView,
 } from './library/dialogs.jsx'
 import { detailsDialogView } from './library/DetailsDialog.jsx'
+import { ReplaceDialog } from './library/ReplaceDialog.jsx'
 import {
   exportDialogView,
   newSetRowView,
@@ -244,6 +245,18 @@ export default function Library({ ctx }) {
   const [collectionsFailed, setCollectionsFailed] = useState(0)
   const view = gridView({ picked: pickedView, query, sets: providers.length > 0 })
   const [moved, setMoved] = useState(null)
+  const [replacing, setReplacingState] = useState(null)
+  // Opened from a tile's menu or the bar there is no details dialog to sit in; the dialog stands on its own then.
+  const [replaceAlone, setReplaceAlone] = useState(false)
+  const setReplacing = (ic) => {
+    if (!ic) setReplaceAlone(false)
+    setReplacingState(ic)
+  }
+  const openReplace = (ic) => {
+    remember()
+    setReplaceAlone(true)
+    setReplacingState(ic)
+  }
   // How many library icons lie in the trash (every library answer says so), the list once
   // its view is open, and what each provider keeps in a trash of its own.
   const [trashCount, setTrashCount] = useState(0)
@@ -380,11 +393,18 @@ export default function Library({ ctx }) {
       if (!ctx.svgUploads || busy || pasting || (t && (t.closest?.('input, textarea, [contenteditable="true"]')))) {
         return
       }
+      // An open dialog (a delete question, details, move) keeps its view: the paste is not taken from behind it.
+      if (openDialogIn(document)) {
+        return
+      }
       const code = (e.clipboardData?.getData('text/plain') || '').trim()
       if (!/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code)) {
         return
       }
       e.preventDefault()
+      if ('library' === addHere.current) {
+        choose('library')
+      }
       setMarkup(code)
       setPasting(true)
     }
@@ -461,6 +481,22 @@ export default function Library({ ctx }) {
 
   // The set on screen, when it takes files: then an upload goes there.
   const intoSet = collections.find((c) => c.id === view && !c.readonly && 'function' === typeof c.provider?.add) || null
+  // Read when a drop or a paste arrives: the trash and read-only views send it to the library, where it can be seen.
+  const addHere = useRef('here')
+  addHere.current = addTarget({ view, intoSet })
+  const uploadButtonRef = useRef(null)
+  const [focusUpload, setFocusUpload] = useState(false)
+  useEffect(() => {
+    // Closed before it could take focus: the flag must not move focus the next time the area opens.
+    if (focusUpload && !uploadOpen) {
+      setFocusUpload(false)
+      return
+    }
+    if (focusUpload && uploadOpen && 'library' === view && uploadButtonRef.current) {
+      uploadButtonRef.current.focus()
+      setFocusUpload(false)
+    }
+  }, [focusUpload, uploadOpen, view])
   // An empty set or library has nothing to show but the way to fill it.
   const emptyHere = isEmptyHere({ shown, query, searching, intoSet, view })
   // A set that imports bundles takes a ZIP too, in every chooser and drop.
@@ -577,7 +613,7 @@ export default function Library({ ctx }) {
   }
   const {
     openDetails, closeDetails, openMove, confirmMove, switchIcons, removeIcon, toggleAll, togglePicked, rename,
-    copyCall,
+    copyCall, replaceIcon,
   } = editActions({
     act, allPicked, api, clear, copyTargetsOf, copyTo, ctx, keep, moveTarget, moveTo, moving, pickEvery, recentSets,
     reloadCollections, remember, setBusy, setConfirming, setCopyHelp, setDetails, setDraftName, setErr,
@@ -586,6 +622,10 @@ export default function Library({ ctx }) {
   })
   // A declaration, hoisted as the handler was: the drop zone above the early return takes it before fileAdder runs.
   function addFiles(fileList) {
+    if ('library' === addHere.current) {
+      choose('library')
+      setUploadOpen(true)
+    }
     return addFilesNow(fileList)
   }
   const { addFiles: addFilesNow } = fileAdder({
@@ -622,7 +662,14 @@ export default function Library({ ctx }) {
         colorPalette="brand"
         disabled={busy || !ctx.svgUploads}
         aria-label={__('Add icon', 'easy-svg')}
-        onClick={() => setUploadOpen(true)}
+        onClick={() => {
+          setUploadOpen(true)
+          if ('library' === addTarget({ view, intoSet })) {
+            choose('library')
+            // The button that was pressed stays, the area appears elsewhere: focus follows to its Upload.
+            setFocusUpload(true)
+          }
+        }}
         css={{ '& svg': { width: 'ui.glyphMd', height: 'ui.glyphMd' } }}
       >
         <AddGlyph />
@@ -656,8 +703,17 @@ export default function Library({ ctx }) {
   const detailsDialog = detailsDialogView({
     busy, closeDetails, copierOf, copyTargetsOf, copyTo, ctx, detailCover, detailIc, details, draftName,
     focusIfLost, giveBack, lastDetail, moveTo, openMove, railCache, remember, removeIcon, rename, setDetails,
-    setDraftName, switchIcons, libraryTarget, targets,
+    setDraftName, switchIcons, libraryTarget, targets, replacing: replaceAlone ? null : replacing, setReplacing, replaceIcon,
   })
+  const replaceDialog = (
+    <ReplaceDialog
+      ic={replaceAlone ? replacing : null}
+      busy={busy}
+      onClose={() => setReplacing(null)}
+      replaceIcon={replaceIcon}
+      finalFocusEl={giveBack}
+    />
+  )
 
   // A set's export: a ZIP for this computer, or a link another site imports.
   const exportSet = exporting?.collection
@@ -720,7 +776,11 @@ export default function Library({ ctx }) {
   }
 
   if (icons === null) {
-    return <SkeletonLibrary />
+    return (
+      <LoadingShape label={__('Loading…', 'easy-svg')}>
+        <SkeletonLibrary />
+      </LoadingShape>
+    )
   }
 
   const pickedSets = collections.filter((c) => railPick.has(c.id))
@@ -753,6 +813,8 @@ export default function Library({ ctx }) {
   const sortIds = sortKept.current
   const sortSet = new Set(sortIds)
   const targetSet = new Set(targets)
+  // Trash takes the drag when every dragged icon may be deleted here.
+  const trashDrop = !!ctx.canManage && !!activeDrag && !!trashPlan({ refs: activeDrag.refs || [], pickedTiles, shown, collectionTiles, view })
   const libraryDrop = !!libraryTarget((activeDrag?.refs || []).map((ref) => collectionTiles.find((ic) => refOf(ic) === ref) || {}))
   const railNear = setTerm ? new Map() : railNeighbours(collections, sortOwn)
   const sortedById = (id) => collections.find((c) => sortIdOf(c) === String(id))
@@ -778,7 +840,7 @@ export default function Library({ ctx }) {
     hints, moveSet, neighbour, newSet, newSetRow, openTemplates, pickInRail, providers, railAct, railAnchor,
     railFind, railInline, railModClick, railNear, railPick, railQuery, reloadCollections, runHint, setDeleting,
     setEntries, setImporting, setNewSet, setRailFind, setRailOpen, setRailPick, setRailQuery, setRenaming, setTerm,
-    sortSet, targetSet, libraryDrop, view, viewEntries,
+    sortSet, targetSet, libraryDrop, trashDrop, view, viewEntries,
   })
   const railDrawer = railDrawerView({ railButton, railCover, railOpen, setRailOpen, sidebar, sortIds })
 
@@ -911,7 +973,7 @@ export default function Library({ ctx }) {
   const toolbar = toolbarView({
     allPicked, anyOff, anyOn, askPurge, barCount, busy, copierOf, copyCall, copyTargetsOf, copyTo, ctx, editLabel, editWord,
     editSet, emptyHere, exportPicked, exportTooMany, exporter, focusIfLost, leaveEditing, one, openDetails,
-    openMove, openRuleRename, own, picked, pickedEntries, pickedIcons, pickedTiles, railButton, railInline,
+    openMove, openReplace, openRuleRename, own, picked, pickedEntries, pickedIcons, pickedTiles, railButton, railInline,
     remember, removeIcon, removePicked, removing, renamer, restorePicked, search, selecting, setRailOpen,
     setSelecting, switchIcons, libraryTarget, targets, toggleAll, toggleAllTrash, tools, trashAll, trashKeys, trashOpen,
     trashTotal,
@@ -925,13 +987,13 @@ export default function Library({ ctx }) {
 
   return libraryLayoutView({
     activeDrag, addFromMedia, bulkActions, busy, collectionTiles, copierOf, copyCall, copyTargetsOf, copyTo, ctx,
-    deleteDialog, deleteSetDialog, detailsDialog, dropOver, droppedOnSet, emptyHere, err, exportDialog, fileInput,
+    deleteDialog, deleteSetDialog, detailsDialog, replaceDialog, openReplace, dropOver, droppedOnSet, emptyHere, err, exportDialog, fileInput,
     dropMove, flipFrom, grid, headerAction, importSetDialog, noSvgNotice, messages, moveDialog, moved, needMore, openDetails,
     openMove, openTrash, orderSaid, pageItems, pager, pasteDialog, pasteLabel, picked, pickedTiles, progress,
-    query, railDrawer, railInline, remember, removeIcon, renameSetDialog, reorderSets, reportBox, ruleRenameDialog,
+    query, railDrawer, railInline, remember, removeIcon, removePicked, renameSetDialog, reorderSets, reportBox, ruleRenameDialog,
     searching, libraryTarget, selecting, sensors, setActiveDrag, setDragging, setDropOver, setErr, setLanded, setMoved,
     setPasting, setQuery, setStatus, setUploadOpen, shown, sidebar, snapTiles, sortIds, sortedById,
     status, stickyRef, switchIcons, targets, templatesDialog, tiles, toastTrash, toastUndo, togglePicked,
-    toolDrawer, toolbar, trashBody, trashHead, trashOpen, undoMove, uploadOpen, view, working,
+    toolDrawer, toolbar, trashBody, trashHead, trashOpen, undoMove, uploadButtonRef, uploadOpen, view, working,
   })
 }

@@ -3,7 +3,7 @@
 Plugin Name:  Easy SVG
 Plugin URI:   https://wordpress.org/plugins/easy-svg/
 Description:  Add SVG support for WordPress.
-Version:      5.0.3
+Version:      5.1.0
 Author:       UnleashWP
 Author URI:   https://www.unleash-wp.com
 Requires PHP: 8.0
@@ -73,7 +73,7 @@ if ( class_exists( '\enshrined\svgSanitize\data\AllowedTags' ) && class_exists( 
 define( 'EASY_SVG_API', 1 );
 
 // Panel contract; a number of its own because a filter cannot be probed for.
-define( 'EASY_SVG_PANEL_API', 1 );
+define( 'EASY_SVG_PANEL_API', 2 );
 // Tells an add-on the panel reads the library again after a move out of it, so it may move rather than copy.
 define( 'EASY_SVG_LIBRARY_MOVE', 1 );
 
@@ -685,10 +685,63 @@ function easy_svg_svg_attachment_metadata( $metadata, $attachment_id ) {
         $metadata['height'] = $dim['height'];
     }
 
+    // Polylang keeps a file shared by translations only if some image metadata names it; without 'file' it deletes it with the first copy.
+    $relative = function_exists( '_wp_relative_upload_path' ) ? (string) _wp_relative_upload_path( (string) $path ) : '';
+    if ( '' !== $relative && empty( $metadata['file'] ) ) {
+        $metadata['file'] = $relative;
+    }
+
     // Core reads both keys after upload; missing ones print warnings into the REST JSON.
     return $metadata + array( 'width' => 0, 'height' => 0 );
 }
 add_filter( 'wp_generate_attachment_metadata', 'easy_svg_svg_attachment_metadata', 10, 2 );
+
+// SVGs uploaded earlier lack 'file'; filled in bounded batches on admin loads, from the attachment's own _wp_attached_file.
+const EASY_SVG_META_FILE_DONE  = 'easy_svg_meta_file_done';
+const EASY_SVG_META_FILE_AFTER = 'easy_svg_meta_file_after';
+const EASY_SVG_META_FILE_BATCH = 50;
+
+/**
+ * @param array<int, array{0:string, 1:mixed}> $rows id => [ attached file, metadata ]
+ * @return array<int, array<string, mixed>> id => metadata to save
+ */
+function easy_svg_meta_file_updates( array $rows ): array {
+    $out = array();
+    foreach ( $rows as $id => $row ) {
+        $meta = is_array( $row[1] ) ? $row[1] : array();
+        if ( '' !== (string) $row[0] && empty( $meta['file'] ) ) {
+            // Width and height as the upload filter sets them, so core prints no warnings for an SVG that had no metadata.
+            $out[ (int) $id ] = array( 'file' => (string) $row[0] ) + $meta + array( 'width' => 0, 'height' => 0 );
+        }
+    }
+    return $out;
+}
+
+function easy_svg_meta_file_backfill() {
+    if ( get_option( EASY_SVG_META_FILE_DONE ) || ! current_user_can( 'manage_options' ) || wp_doing_ajax() ) {
+        return;
+    }
+    global $wpdb;
+    $after = (int) get_option( EASY_SVG_META_FILE_AFTER, 0 );
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- one bounded batch per admin load, until done.
+    $found = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.ID, m.meta_value FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_wp_attached_file' WHERE p.post_type = 'attachment' AND p.post_mime_type = 'image/svg+xml' AND p.ID > %d ORDER BY p.ID ASC LIMIT %d", $after, EASY_SVG_META_FILE_BATCH ) );
+    $rows  = array();
+    foreach ( $found as $row ) {
+        $rows[ (int) $row->ID ] = array( (string) $row->meta_value, wp_get_attachment_metadata( (int) $row->ID, true ) );
+        $after                  = (int) $row->ID;
+    }
+    foreach ( easy_svg_meta_file_updates( $rows ) as $id => $meta ) {
+        // Direct write: wp_update_attachment_metadata filters would let offload plugins re-upload every file on an admin load.
+        update_post_meta( $id, '_wp_attachment_metadata', $meta );
+    }
+    if ( count( $found ) < EASY_SVG_META_FILE_BATCH ) {
+        update_option( EASY_SVG_META_FILE_DONE, 1, false );
+        delete_option( EASY_SVG_META_FILE_AFTER );
+        return;
+    }
+    update_option( EASY_SVG_META_FILE_AFTER, $after, false );
+}
+add_action( 'admin_init', 'easy_svg_meta_file_backfill' );
 
 // Not admin-only: the Icon block is server-rendered, so visitors need the icons registered too.
 require_once __DIR__ . '/includes/icon-writes.php';
@@ -696,6 +749,7 @@ require_once __DIR__ . '/includes/icon-manager.php';
 require_once __DIR__ . '/includes/icon-link.php';
 
 // Loaded last so the functions the panel wraps are defined.
+require_once __DIR__ . '/includes/panel-build.php';
 require_once __DIR__ . '/includes/panel.php';
 require_once __DIR__ . '/includes/support.php';
 
@@ -747,7 +801,11 @@ add_action( 'before_delete_post', 'easy_svg_note_deleted_icon', 10, 2 );
 add_action( 'deleted_post', 'easy_svg_forget_deleted_icon', 10, 2 );
 add_filter( 'wp_untrash_post_status', 'easy_svg_untrash_icon_status', 10, 3 );
 
-if ( easy_svg_feature_enabled( 'icons' ) ) {
+// After the theme is set up, so a filter that fixes the switch (easy_svg_settings_forced) is in place wherever it is added.
+function easy_svg_register_icon_hooks(): void {
+    if ( ! easy_svg_feature_enabled( 'icons' ) ) {
+        return;
+    }
     add_action( 'init', 'easy_svg_boot_icons', 10 );
     add_action(
         'init',
@@ -759,20 +817,19 @@ if ( easy_svg_feature_enabled( 'icons' ) ) {
     add_filter( 'the_content', 'easy_svg_prime_content_icons', 8 );
     // Where nothing lists icons, an Icon block registers its own before core draws it.
     add_filter( 'render_block_data', 'easy_svg_icon_block_data', 10, 3 );
+    // A blog switch before the theme is set up finds no icon list kept yet, so there is nothing to forget then.
     add_action( 'switch_blog', 'easy_svg_icons_forget_site', 10, 2 );
     add_filter( 'block_bindings_source_value', 'easy_svg_bound_icon', 10, 5 );
     add_filter( 'rest_pre_dispatch', 'easy_svg_icon_rest_route', 5, 3 );
     add_filter( 'rest_request_before_callbacks', 'easy_svg_icon_listing_before', 5, 3 );
     add_filter( 'rest_request_after_callbacks', 'easy_svg_icon_listing_after', 5, 3 );
     add_filter( 'rest_request_after_callbacks', 'easy_svg_icon_listing_page', 15, 3 );
-}
-
-// Hooked on the post type, not the screen: WP-CLI, importers and REST clients write icons too.
-if ( easy_svg_feature_enabled( 'icons' ) ) {
+    // Hooked on the post type, not the screen: WP-CLI, importers and REST clients write icons too.
     add_action( 'save_post_' . EASY_SVG_ICON_POST_TYPE, 'easy_svg_forget_icons' );
     add_action( 'save_post_' . EASY_SVG_ICON_POST_TYPE, 'easy_svg_forget_icon_file' );
     add_filter( 'rest_post_dispatch', 'easy_svg_hide_off_icons', 10, 3 );
 }
+add_action( 'after_setup_theme', 'easy_svg_register_icon_hooks', 1 );
 
 // The network's upload_filetypes is policy: where the network admin left svg out, no SVG is uploaded or kept as an icon.
 function easy_svg_network_allows_svg(): bool {

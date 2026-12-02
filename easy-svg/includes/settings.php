@@ -19,8 +19,30 @@ function easy_svg_settings_defaults(): array {
 
 // Never memoise: get_option() is cached already, and a static would miss a change mid-request.
 function easy_svg_settings(): array {
+	return array_merge( easy_svg_settings_saved(), easy_svg_settings_forced() );
+}
+
+// Writes start from this, so a configuration's fixed value is never stored.
+function easy_svg_settings_saved(): array {
 	$stored = get_option( EASY_SVG_SETTINGS_OPTION, array() );
 	return easy_svg_sanitize_settings( is_array( $stored ) ? $stored : array() );
+}
+
+// A site configuration may fix a switch; only a real boolean for a switch counts.
+/** @return array<string,bool> */
+function easy_svg_settings_forced(): array {
+	$forced = apply_filters( 'easy_svg_settings_forced', array() );
+	$out    = array();
+	foreach ( is_array( $forced ) ? $forced : array() as $key => $value ) {
+		if ( 'icons' === $key && is_bool( $value ) ) {
+			$out[ $key ] = $value;
+		}
+	}
+	return $out;
+}
+
+function easy_svg_settings_locked(): array {
+	return array_keys( easy_svg_settings_forced() );
 }
 
 function easy_svg_feature_enabled( string $key ): bool {

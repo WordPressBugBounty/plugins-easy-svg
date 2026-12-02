@@ -863,6 +863,42 @@ export function SkeletonRows({ rows = 4 }) {
   )
 }
 
+// Every loading shape in one frame: busy for assistive tech, one spoken line, the drawing itself hidden from it.
+export function LoadingShape({ label, children, ...rest }) {
+  return (
+    <Box aria-busy="true" {...rest}>
+      <VisuallyHidden role="status">{label}</VisuallyHidden>
+      <Box aria-hidden="true">{children}</Box>
+    </Box>
+  )
+}
+
+// A MainSwitch while its setting loads: the same card, icon square, title, line and switch.
+export function SkeletonMainSwitch() {
+  return (
+    <Box
+      data-skeleton-main-switch
+      aria-hidden
+      bg="ui.surface"
+      borderRadius="lg"
+      boxShadow="ui.card"
+      borderWidth="ui.hair"
+      borderColor="ui.border"
+      px={{ base: '4', md: '6' }}
+      py={{ base: '4', md: '6' }}
+    >
+      <HStack gap="5" align="flex-start" w="full">
+        <Skeleton display={{ base: 'none', sm: 'block' }} w="14" h="14" borderRadius="xl" flexShrink="0" />
+        <Stack gap="3" flex="1" minW="0">
+          <Skeleton h="6" w="40" borderRadius="sm" />
+          <Skeleton h="3.5" w="64" maxW="full" borderRadius="sm" />
+        </Stack>
+        <Skeleton w="12" h="7" borderRadius="full" flexShrink="0" />
+      </HStack>
+    </Box>
+  )
+}
+
 // The label is passed in so tabs localise it; fontWeight is explicit because Ubuntu ships no 500 and the recipe default renders faux.
 export function ProBadge({ children, ...rest }) {
   return (

@@ -11,7 +11,7 @@ import Upsell from './tabs/Upsell.jsx'
 import Support from './tabs/Support.jsx'
 import { LockedTab } from './parts.jsx'
 import ReviewStars from './ReviewStars.jsx'
-import { ProBadge, useDropGuard } from '../ui.jsx'
+import { Notice, ProBadge, useDropGuard } from '../ui.jsx'
 import { TabIcon } from './icons.jsx'
 import { markMenuPage } from './menu-current.js'
 import { utmUrl } from './utm.js'
@@ -137,6 +137,13 @@ export default function App({ config }) {
   const [active, setActive] = useState(tabFromUrl)
   // Live, not read once: Settings and the Library's own switch flip it without a reload.
   const [iconsEnabled, setIconsEnabled] = useState(!!config.iconsEnabled)
+  // An answer from a newer build (api.js): this tab still runs the scripts from before the update.
+  const [updated, setUpdated] = useState(false)
+  useEffect(() => {
+    const heard = () => setUpdated(true)
+    window.addEventListener('easy-svg:updated', heard)
+    return () => window.removeEventListener('easy-svg:updated', heard)
+  }, [])
   // A file dropped next to a zone would open in the tab and take the panel with it.
   // The guard swallows those quietly: the whole icon area takes files, so a drop beside it needs no lecture.
   useDropGuard(() => {})
@@ -160,6 +167,7 @@ export default function App({ config }) {
   const ctx = {
     restRoot: config.restRoot,
     nonce: config.nonce,
+    build: config.build || '',
     proActive: !!config.proActive,
     proLicensed: !!config.proLicensed,
     canManage: !config.caps || !!config.caps.manage_options,
@@ -612,6 +620,14 @@ export default function App({ config }) {
           </Drawer.Positioner>
         </Portal>
       </Drawer.Root>
+
+      {updated ? (
+        <Box px={{ base: '4', md: '6' }} pt="4">
+          <Notice role="status" status="info" data-panel-updated retry={__('Reload', 'easy-svg')}>
+            {__('Easy SVG was updated. Reload the page to use the new version.', 'easy-svg')}
+          </Notice>
+        </Box>
+      ) : null}
 
       {/* On the Root, not Tabs.Content: ark only splits these props out there, so only the active tab is in the DOM. */}
       <Tabs.Root

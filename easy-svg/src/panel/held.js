@@ -29,3 +29,8 @@ export function runHeld() {
   })()
   return running
 }
+
+// wp.media is either on the page or held to load on the first click; panel.php marks the hold that carries it.
+export function mediaCanLoad() {
+  return !!(window.wp && window.wp.media) || !!document.querySelector('script[data-easy-svg-held][data-media]')
+}

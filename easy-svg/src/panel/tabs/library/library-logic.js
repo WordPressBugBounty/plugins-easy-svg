@@ -182,3 +182,45 @@ export function relocated(collections, rows) {
   }
   return list
 }
+
+// The header's +, a drop and a paste add where the screen can take it. Every view that is not the library, the search
+// across all or a writable set counts as read-only on purpose: the trash, folders and theme sets send it to the library.
+export function addTarget({ view, intoSet }) {
+  return intoSet || 'library' === view || 'all' === view ? 'here' : 'library'
+}
+
+// Trash takes a drop only when every dragged icon may be deleted here: the library's own or an own set's.
+export function trashTakes(tiles) {
+  return Array.isArray(tiles) && tiles.length > 0 && tiles.every((ic) => !!ic && (!ic.source || true === ic.canRemove))
+}
+
+// A drop on Trash asks about one icon, or about the pick when exactly the pick was dragged; else nothing (null).
+export function trashPlan({ refs, pickedTiles, shown, collectionTiles, view }) {
+  if (':trash' === view || !Array.isArray(refs) || !refs.length) {
+    return null
+  }
+  const pool = [...(pickedTiles || []), ...(shown || []), ...(collectionTiles || [])]
+  const going = refs.map((ref) => pool.find((ic) => refOf(ic) === ref))
+  if (!trashTakes(going)) {
+    return null
+  }
+  if (1 === going.length) {
+    return { kind: 'one', ic: going[0] }
+  }
+  const pick = new Set((pickedTiles || []).map(refOf))
+  return pick.size === refs.length && refs.every((ref) => pick.has(ref)) ? { kind: 'picked' } : null
+}
+
+// A dialog that is open and drawn: Chakra leaves closed ones in the DOM, and the phone rail is a dialog too.
+export function openDialogIn(doc) {
+  return [...(doc?.querySelectorAll?.('[role="dialog"], [role="alertdialog"]') || [])].some(
+    (d) => d.getClientRects().length > 0 && 'closed' !== d.getAttribute('data-state') && !d.closest('[hidden], [aria-hidden="true"], [inert]')
+  )
+}
+
+// A set's tiles are all readonly and carry per-action flags instead; the tile builder sets canReplace.
+export function canReplace(ic) {
+  if (!ic) return false
+  if (!ic.source) return !ic.readonly && Number.isInteger(ic.id) && ic.id > 0
+  return true === ic.canReplace
+}

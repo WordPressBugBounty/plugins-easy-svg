@@ -22,7 +22,7 @@ import { __, _n, sprintf } from '@wordpress/i18n'
 import { SearchField } from '../../../ui.jsx'
 import { Notice } from '../../parts.jsx'
 import { openRowMenu, RailRow } from './RailRow.jsx'
-import { LIST_FOCUS, BY_POINTER, PANEL_ROOT, FRAME_ROOT, ROW_LINES, MENU_FIXED, KEEP_SCROLL, railFades, RAIL_FADE, MENU_CONTENT, AddGlyph, UploadGlyph, FolderGlyph } from './helpers.js'
+import { TRASH_VIEW, LIST_FOCUS, BY_POINTER, PANEL_ROOT, FRAME_ROOT, ROW_LINES, MENU_FIXED, KEEP_SCROLL, railFades, RAIL_FADE, MENU_CONTENT, AddGlyph, UploadGlyph, FolderGlyph } from './helpers.js'
 
 // Always in sight, so a dragged icon has somewhere to go; while dragging, every target set says so.
 export function sidebarView({
@@ -30,7 +30,7 @@ export function sidebarView({
   hints, moveSet, neighbour, newSet, newSetRow, openTemplates, pickInRail, providers, railAct, railAnchor,
   railFind, railInline, railModClick, railNear, railPick, railQuery, reloadCollections, runHint, setDeleting,
   setEntries, setImporting, setNewSet, setRailFind, setRailOpen, setRailPick, setRailQuery, setRenaming, setTerm,
-  sortSet, targetSet, libraryDrop, view, viewEntries,
+  sortSet, targetSet, libraryDrop, trashDrop, view, viewEntries,
 }) {
   // Shift+F10 and the menu key open the highlighted row's menu, where a right
   // click would; the list keeps the focus, its rows are only highlighted.
@@ -73,13 +73,15 @@ export function sidebarView({
     // A picked row's menu speaks for every picked set, so it follows the pick and the sets themselves.
     const bulk = !!c && railPick.size > 1 && railPick.has(c.id)
     // The library takes set icons while one is dragged and the add-on moves it there.
-    const takes = (c && targetSet.has(c)) || ('library' === entry.id && libraryDrop)
+    const trash = TRASH_VIEW === entry.id
+    const takes = (c && targetSet.has(c)) || ('library' === entry.id && libraryDrop) || (trash && trashDrop)
     return (
       <RailRow
         key={entry.id}
         entry={entry}
         chosen={chosen}
         lit={!!(dragging && takes)}
+        danger={trash}
         over={dropOver === `set:${entry.id}`}
         picked={!chosen && !!c && railPick.has(c.id)}
         sortId={sortable ? sortIdOf(c) : null}

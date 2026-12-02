@@ -411,6 +411,7 @@ export function useShownIcons({ collections, icons, landed, query, view }) {
             collection: c.id,
             source: c,
             canRename: !c.readonly && 'function' === typeof c.provider?.relabel,
+            canReplace: !c.readonly && 'function' === typeof c.provider?.replace,
             canRemove: !c.readonly && 'function' === typeof c.provider?.remove,
             canSwitch: !c.readonly && 'function' === typeof c.provider?.switchIcons,
           }))

@@ -8,7 +8,10 @@ export function inReaderLanguage(url) {
 // Thin REST client for the panel. Nonce rides X-WP-Nonce; credentials stay
 // same-origin so the logged-in admin cookie authenticates. Free routes live
 // under easy-svg/v1; a ctx from the panel carries { restRoot, nonce }.
-export function makeApi({ restRoot, nonce }, namespace = 'easy-svg/v1') {
+// One notice per page: the first answer from a newer build tells the panel, the rest stay quiet.
+let updatedSaid = false
+
+export function makeApi({ restRoot, nonce, build = '' }, namespace = 'easy-svg/v1') {
   const base = `${restRoot}${namespace}`
   // Plain permalinks put the route in `?rest_route=`, so a path's own query joins with `&`.
   const at = (path) => (base.includes('?') ? `${base}${path.replace('?', '&')}` : `${base}${path}`)
@@ -17,7 +20,13 @@ export function makeApi({ restRoot, nonce }, namespace = 'easy-svg/v1') {
   // An unreachable site rejects with the browser's own text, in the browser's language.
   async function send(url, init) {
     try {
-      return await fetch(url, init)
+      const r = await fetch(url, init)
+      const now = r.headers?.get?.('X-Easy-Svg-Build') || ''
+      if (build && now && now !== build && !updatedSaid) {
+        updatedSaid = true
+        window.dispatchEvent(new window.CustomEvent('easy-svg:updated'))
+      }
+      return r
     } catch (e) {
       if ('AbortError' === e.name) throw e
       throw new Error(__('Could not reach your site. Please reload.', 'easy-svg'))

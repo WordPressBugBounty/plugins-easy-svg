@@ -19,17 +19,18 @@ import {
   LuInfo,
   LuLibrary,
   LuPencil,
+  LuUpload,
 } from 'react-icons/lu'
 import { __, _n, sprintf } from '@wordpress/i18n'
 import { CopyFormLabel } from './IconTile.jsx'
 import { callForms, refOf, PANEL_ROOT, BAR_BUTTON, MENU_FIXED, MENU_CONTENT, CopyGlyph, MoveGlyph, RenameGlyph, TrashGlyph, RestoreGlyph } from './helpers.js'
-import { libraryCopierOf } from './library-logic.js'
+import { canReplace, libraryCopierOf } from './library-logic.js'
 import { Tip } from './widgets.jsx'
 
 export function toolbarView({
   allPicked, anyOff, anyOn, askPurge, barCount, busy, copierOf, copyCall, copyTargetsOf, copyTo, ctx, editLabel, editWord,
   editSet, emptyHere, exportPicked, exportTooMany, exporter, focusIfLost, leaveEditing, one, openDetails,
-  openMove, openRuleRename, own, picked, pickedEntries, pickedIcons, pickedTiles, railButton, railInline,
+  openMove, openReplace, openRuleRename, own, picked, pickedEntries, pickedIcons, pickedTiles, railButton, railInline,
   remember, removeIcon, removePicked, removing, renamer, restorePicked, search, selecting, setRailOpen,
   setSelecting, switchIcons, libraryTarget, targets, toggleAll, toggleAllTrash, tools, trashAll, trashKeys, trashOpen,
   trashTotal,
@@ -122,6 +123,13 @@ export function toolbarView({
                 </IconButton>
               </Tip>
             )}
+            {canReplace(one) ? (
+              <Tip label={__('Replace SVG', 'easy-svg')}>
+                <IconButton {...BAR_BUTTON} data-bar-replace-svg aria-label={__('Replace SVG', 'easy-svg')} disabled={busy} onClick={() => openReplace(one)}>
+                  <LuUpload />
+                </IconButton>
+              </Tip>
+            ) : null}
             {!one.source || one.canSwitch ? (
               <Tip label={one.off ? __('Switch on', 'easy-svg') : __('Switch off', 'easy-svg')}>
                 <IconButton {...BAR_BUTTON} aria-label={one.off ? __('Switch on', 'easy-svg') : __('Switch off', 'easy-svg')} disabled={busy} onClick={() => switchIcons([one], !one.off)}>

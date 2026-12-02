@@ -12,7 +12,7 @@ import {
 } from '@chakra-ui/react'
 import { useDraggable } from '@dnd-kit/core'
 import { fitBox } from '../../fit-box.js'
-import { LuDownload, LuEye, LuEyeOff, LuFolderInput, LuInfo, LuLibrary } from 'react-icons/lu'
+import { LuDownload, LuEye, LuEyeOff, LuFolderInput, LuInfo, LuLibrary, LuUpload } from 'react-icons/lu'
 import { __, _n, sprintf } from '@wordpress/i18n'
 import { sanitizeSvg, scopeSvgIds, CHECKER, nameOf, PANEL_ROOT, MENU_FIXED, MENU_CONTENT, CopyGlyph, MoveGlyph, RenameGlyph, TrashGlyph } from './helpers.js'
 import { openRowMenu } from './RailRow.jsx'
@@ -114,7 +114,7 @@ function sameTile(a, b) {
       if (!!a.trash !== !!b.trash || a.trash?.when !== b.trash?.when) return false
     } else if ('ic' === key) {
       // The trash hands a fresh copy each render; same id, drawing, name and state draw the same tile.
-      if (a.ic !== b.ic && ['id', 'key', 'ref', 'slug', 'label', 'content', 'off', 'collection', 'source', 'readonly', 'canRename', 'canRemove', 'canSwitch', 'when', 'title', 'name'].some((k) => a.ic?.[k] !== b.ic?.[k])) return false
+      if (a.ic !== b.ic && ['id', 'key', 'ref', 'slug', 'label', 'content', 'off', 'collection', 'source', 'readonly', 'canRename', 'canReplace', 'canRemove', 'canSwitch', 'when', 'title', 'name'].some((k) => a.ic?.[k] !== b.ic?.[k])) return false
     } else if (a[key] !== b[key]) {
       return false
     }
@@ -135,6 +135,7 @@ const TileBody = memo(function TileBody({
   onPick,
   onOpen,
   onRename = null,
+  replaceSvg = null,
   onCopy,
   forms = [],
   onMove = null,
@@ -242,6 +243,12 @@ const TileBody = memo(function TileBody({
               <Menu.Item value="rename" onSelect={onRename}>
                 <RenameGlyph />
                 {__('Rename', 'easy-svg')}
+              </Menu.Item>
+            ) : null}
+            {replaceSvg ? (
+              <Menu.Item value="replace-svg" disabled={busy} onSelect={replaceSvg}>
+                <LuUpload />
+                {__('Replace SVG', 'easy-svg')}
               </Menu.Item>
             ) : null}
             {onSwitch ? (
