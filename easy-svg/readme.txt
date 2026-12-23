@@ -4,7 +4,7 @@ Tags: svg, svg upload, icons, icon block, sanitize
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 5.1.0
+Stable tag: 5.1.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -206,6 +206,8 @@ The hooks below are part of that surface too, because this plugin's own add-on a
 
 `easy_svg_max_php_tags` (10) and `easy_svg_max_use_tags` (1000) are two structural bounds checked before sanitizing. They are not about size: the sanitizer rescans the whole document once per nested PHP processing instruction, and once per `<use>` for every element with an id, so a file well under the byte cap can hold a worker for minutes. Raising them raises that ceiling. No icon and no ordinary drawing comes near either.
 
+`easy_svg_max_elements` (50,000, or more when `easy_svg_max_bytes` is raised) is the most elements one SVG may hold. A visitor's page pays for each of them on every visit, so a file with more is refused.
+
 `easy_svg_respect_network_filetypes` (true) decides whether a multisite network's own upload-filetype setting is honoured. Left alone, a network that does not permit SVG keeps not permitting it whatever a single site says. Return false to let a site decide for itself.
 
 `easy_svg_settings_forced` fixes a setting for the whole site, as `array( 'icons' => true )`. Only `icons` can be fixed, and only with a real true or false. The Settings tab then shows that switch as set by the site configuration and does not move it; what the site saved before waits underneath and counts again once the value is no longer fixed.
@@ -260,6 +262,11 @@ Easy SVG is built on these open source projects. Thank you.
 5. SVG files in the media library, with a preview like any other image.
 
 == Changelog ==
+
+= 5.1.1 (2026-12-22) =
+* Security: damaged SVG files are refused earlier and with less server load.
+* Security: stored icon sets stay protected while the plugin that made them is switched off. Only administrators can change or delete them.
+* Fixed: an SVG with an extreme number of shapes is refused, so it cannot slow down your pages.
 
 = 5.1.0 (2026-12-01) =
 * New: drag an icon onto Trash to delete it, after the usual question. Picked icons on other pages go too.
@@ -357,6 +364,9 @@ Easy SVG is built on these open source projects. Thank you.
 Older versions: see the "Advanced View" of this plugin on WordPress.org.
 
 == Upgrade Notice ==
+
+= 5.1.1 =
+Security and performance: damaged and extremely large SVG files are refused earlier. We recommend this update for every site.
 
 = 5.1.0 =
 Replace SVG gives an icon a new drawing under the same name, with Undo; drag icons onto Trash to delete them.

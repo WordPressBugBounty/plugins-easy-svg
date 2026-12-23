@@ -5,6 +5,8 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+require_once __DIR__ . '/svg-document.php';
+
 const EASY_SVG_STROKE_CLASS = 'esvg-stroke';
 
 // Fixed because the stylesheet ships with the plugin: any other width is reported.
@@ -87,11 +89,8 @@ function easy_svg_points_path( $points, $close ) {
 
 // One loader for every pass: no network, and libxml's error state is left as it was found.
 function easy_svg_load_svg( $markup ): ?DOMDocument {
-    $doc      = new DOMDocument();
-    $internal = libxml_use_internal_errors( true );
-    $loaded   = $doc->loadXML( (string) $markup, LIBXML_NONET );
-    libxml_clear_errors();
-    libxml_use_internal_errors( $internal );
+    $doc    = new Easy_Svg_Document();
+    $loaded = $doc->loadXML( (string) $markup, LIBXML_NONET );
 
     return $loaded && null !== $doc->documentElement ? $doc : null;
 }

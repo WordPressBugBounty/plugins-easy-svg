@@ -67,9 +67,9 @@ function easy_svg_register_icon_store() {
 }
 
 // Icons outlive the switch and an older WordPress; unregistered, core falls back to the post rules and an Editor reads and deletes them over XML-RPC.
-function easy_svg_register_locked_icon_store() {
+function easy_svg_register_locked_icon_store( $post_type = EASY_SVG_ICON_POST_TYPE ) {
     register_post_type(
-        EASY_SVG_ICON_POST_TYPE,
+        $post_type,
         array_merge(
             easy_svg_icon_store_args( 'manage_options' ),
             array(
@@ -80,6 +80,13 @@ function easy_svg_register_locked_icon_store() {
             )
         )
     );
+}
+
+// An add-on keeps its sets as posts of this type and registers it itself; while it is off they are locked the same way.
+function easy_svg_register_locked_set_store() {
+    if ( ! post_type_exists( 'easy_svg_set' ) ) {
+        easy_svg_register_locked_icon_store( 'easy_svg_set' );
+    }
 }
 
 // Cached because core builds its icon registry on every init; the expiry heals a write that bypassed us.

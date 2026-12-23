@@ -3,7 +3,7 @@
 Plugin Name:  Easy SVG
 Plugin URI:   https://wordpress.org/plugins/easy-svg/
 Description:  Add SVG support for WordPress.
-Version:      5.1.0
+Version:      5.1.1
 Author:       UnleashWP
 Author URI:   https://www.unleash-wp.com
 Requires PHP: 8.0
@@ -39,10 +39,12 @@ if ( file_exists( __DIR__ . '/vendor/autoload.php' ) ) {
     require __DIR__ . '/vendor/autoload.php';
 }
 
+require_once __DIR__ . '/includes/svg-document.php';
+
 // Site snippets still call methods on this 4.1 global; never replace one that already exists.
 if ( class_exists( '\enshrined\svgSanitize\Sanitizer' ) && ! isset( $GLOBALS['sanitizer'] ) ) {
     // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- the 4.1 name, kept for site snippets.
-    $GLOBALS['sanitizer'] = new \enshrined\svgSanitize\Sanitizer();
+    $GLOBALS['sanitizer'] = class_exists( 'Easy_Svg_Sanitizer' ) ? new Easy_Svg_Sanitizer() : new \enshrined\svgSanitize\Sanitizer();
 }
 
 // Without vendor/ the parent classes are missing; easy_svg_sanitizer() then answers null instead of a fatal.
@@ -95,14 +97,18 @@ function easy_svg_max_bytes() {
     return max( 1, (int) apply_filters( 'easy_svg_max_bytes', $bytes ) );
 }
 
-// The library's cost grows with nested PHP tags and <use>, so a small file can tie up a worker for minutes.
+// The library's cost grows with nested PHP tags and <use>, and every visit pays for each element of an icon.
 function easy_svg_svg_too_complex( $markup ) {
     $markup   = (string) $markup;
     $php_tags = substr_count( $markup, '<' . '?' );
     $use_tags = substr_count( strtolower( $markup ), '<use' );
     $max_php  = (int) apply_filters( 'easy_svg_max_php_tags', 10 );
     $max_use  = (int) apply_filters( 'easy_svg_max_use_tags', 1000 );
-    return $php_tags > $max_php || $use_tags > $max_use;
+    // Start tags only; the optional NUL reads UTF-16 as well.
+    $elements = preg_match_all( '~<(?!\0?[/!?])~', $markup );
+    // Grows with the size cap, so a site that raised that keeps its larger drawings.
+    $max_elements = (int) apply_filters( 'easy_svg_max_elements', max( 50000, intdiv( easy_svg_max_bytes(), 40 ) ) );
+    return $php_tags > $max_php || $use_tags > $max_use || $elements > $max_elements;
 }
 
 // Never throws: it runs in media listings and metadata, where a fatal breaks the screen.
@@ -114,9 +120,12 @@ function easy_svg_read_svg_dimensions( $path ) {
     if ( filesize( $path ) > easy_svg_max_bytes() ) {
         return array();
     }
-    $internal = libxml_use_internal_errors( true );
     try {
-        $svg    = new SimpleXMLElement( (string) file_get_contents( $path ) );
+        $doc = easy_svg_load_svg( file_get_contents( $path ) );
+        if ( null === $doc ) {
+            return array();
+        }
+        $svg    = simplexml_import_dom( $doc );
         $width  = str_contains( (string) $svg['width'], '%' ) ? 0 : (int) round( (float) $svg['width'] );
         $height = str_contains( (string) $svg['height'], '%' ) ? 0 : (int) round( (float) $svg['height'] );
 
@@ -135,9 +144,6 @@ function easy_svg_read_svg_dimensions( $path ) {
         return array( 'width' => $width, 'height' => $height );
     } catch ( \Throwable $e ) {
         return array();
-    } finally {
-        libxml_clear_errors();
-        libxml_use_internal_errors( $internal );
     }
 }
 
@@ -145,13 +151,8 @@ function easy_svg_read_svg_dimensions( $path ) {
 function easy_svg_neutralize_href_animation( $markup ) {
     static $animation = array( 'animate', 'set', 'animatecolor', 'animatemotion', 'animatetransform' );
 
-    $doc      = new DOMDocument();
-    $internal = libxml_use_internal_errors( true );
-    $loaded   = $doc->loadXML( (string) $markup, LIBXML_NONET );
-    libxml_clear_errors();
-    libxml_use_internal_errors( $internal );
-
-    if ( ! $loaded || null === $doc->documentElement ) {
+    $doc = easy_svg_load_svg( $markup );
+    if ( null === $doc ) {
         return '';
     }
 
@@ -259,12 +260,8 @@ function easy_svg_css_unescape( $css ) {
 
 // Every style attribute and style block of a cleaned file, through easy_svg_strip_css_bindings().
 function easy_svg_strip_style_bindings( $markup ) {
-    $doc      = new DOMDocument();
-    $internal = libxml_use_internal_errors( true );
-    $loaded   = $doc->loadXML( (string) $markup, LIBXML_NONET );
-    libxml_clear_errors();
-    libxml_use_internal_errors( $internal );
-    if ( ! $loaded || null === $doc->documentElement ) {
+    $doc = easy_svg_load_svg( $markup );
+    if ( null === $doc ) {
         return '';
     }
     foreach ( ( new DOMXPath( $doc ) )->query( '//*' ) as $element ) {
@@ -291,15 +288,16 @@ function easy_svg_strip_style_bindings( $markup ) {
 /** @return \enshrined\svgSanitize\Sanitizer|null */
 function easy_svg_sanitizer() {
     // An older copy another plugin loaded first lacks the advisory fixes: no sanitiser beats a weak one.
-    if ( ! easy_svg_sanitizer_is_current() || ! class_exists( 'esw_svg_tags' ) ) {
+    if ( ! easy_svg_sanitizer_is_current() || ! class_exists( 'esw_svg_tags' ) || ! class_exists( 'Easy_Svg_Sanitizer' ) ) {
         return null;
     }
 
     // A new copy per call, so one caller's settings never decide what another strips.
     $legacy    = isset( $GLOBALS['sanitizer'] ) ? $GLOBALS['sanitizer'] : null;
-    $sanitizer = $legacy instanceof \enshrined\svgSanitize\Sanitizer
-        ? clone $legacy
-        : new \enshrined\svgSanitize\Sanitizer();
+    $sanitizer = $legacy instanceof \enshrined\svgSanitize\Sanitizer ? clone $legacy : new Easy_Svg_Sanitizer();
+    if ( \enshrined\svgSanitize\Sanitizer::class === get_class( $sanitizer ) ) {
+        $sanitizer = Easy_Svg_Sanitizer::from( $sanitizer );
+    }
 
     $sanitizer->setAllowedTags( new esw_svg_tags() );
     $sanitizer->setAllowedAttrs( new esw_svg_attributes() );
@@ -311,11 +309,6 @@ function easy_svg_sanitizer() {
     );
 
     return $sanitizer;
-}
-
-// The first autoloader wins, so another plugin's older copy can answer; prepareForParsing() exists from 1.1.1.
-function easy_svg_sanitizer_is_current( $class = '\\enshrined\\svgSanitize\\Sanitizer' ) {
-    return class_exists( $class ) && method_exists( $class, 'prepareForParsing' );
 }
 
 function easy_svg_outdated_sanitizer_message( $class = '\\enshrined\\svgSanitize\\Sanitizer' ) {
@@ -794,6 +787,8 @@ add_action( 'plugins_loaded', 'easy_svg_load_kept_fallbacks', 20 );
 
 // Outside the switch: with the manager off it still registers the type, locked, so icons left behind are not plain posts.
 add_action( 'init', 'easy_svg_register_icon_store', 5 );
+// Late, so an add-on registers its own sets first.
+add_action( 'init', 'easy_svg_register_locked_set_store', 20 );
 
 add_action( 'admin_init', 'easy_svg_clean_shared_icon_folder' );
 

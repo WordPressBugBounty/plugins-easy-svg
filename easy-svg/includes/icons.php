@@ -5,6 +5,8 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+require_once __DIR__ . '/svg-document.php';
+
 // `core` is a reserved collection name.
 const EASY_SVG_ICON_COLLECTION = 'easy-svg';
 
@@ -811,11 +813,8 @@ function easy_svg_link_as_group( $link ) {
 // A fixed layer on the sanitiser's output, so it never depends on a site's allow-list.
 function easy_svg_harden_icon_markup( $markup ) {
     // Parsed here, not through easy_svg_load_svg(): this file must work when loaded on its own.
-    $doc      = new DOMDocument();
-    $internal = libxml_use_internal_errors( true );
-    $loaded   = $doc->loadXML( (string) $markup, LIBXML_NONET );
-    libxml_clear_errors();
-    libxml_use_internal_errors( $internal );
+    $doc    = new Easy_Svg_Document();
+    $loaded = $doc->loadXML( (string) $markup, LIBXML_NONET );
 
     if ( ! $loaded || null === $doc->documentElement ) {
         return '';
