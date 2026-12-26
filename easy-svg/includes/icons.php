@@ -292,7 +292,9 @@ function easy_svg_icon( $name, $args = array() ) {
     $decorative = isset( $args['decorative'] ) ? (bool) $args['decorative'] : empty( $args['label'] );
 
     $size    = easy_svg_icon_size( $markup, $args );
-    $classes = trim( ( null !== $size ? 'easy-svg-icon ' : '' ) . (string) ( $args['class'] ?? '' ) );
+    // Only at the default size: a size somebody chose already fits the page it stands on.
+    $ratio   = '' === $size ? easy_svg_icon_wide_ratio( $markup ) : '';
+    $classes = trim( ( null !== $size ? 'easy-svg-icon ' : '' ) . ( '' !== $ratio ? 'easy-svg-icon-wide ' : '' ) . (string) ( $args['class'] ?? '' ) );
     $attrs   = '';
     // A browser keeps only the first of two equal attributes, so a stored one is extended.
     if ( '' !== $classes ) {
@@ -303,8 +305,13 @@ function easy_svg_icon( $name, $args = array() ) {
             $attrs .= ' class="' . esc_attr( $classes ) . '"';
         }
     }
+    $style = '';
     if ( null !== $size && '' !== $size ) {
-        $style  = '--easy-svg-icon-size:' . esc_attr( $size );
+        $style = '--easy-svg-icon-size:' . esc_attr( $size );
+    } elseif ( '' !== $ratio ) {
+        $style = '--easy-svg-icon-ratio:' . esc_attr( $ratio );
+    }
+    if ( '' !== $style ) {
         $merged = easy_svg_prepend_root_attr( $markup, 'style', $style . ';' );
         if ( null !== $merged ) {
             $markup = $merged;
@@ -473,9 +480,29 @@ function easy_svg_icon_size( $markup, $args ) {
     return null === $asked ? '' : $asked;
 }
 
-// Zero specificity, so any rule of a theme wins.
+// Font Awesome's widest icon is 1.25 to 1 and keeps its square box; from here on a square box makes the drawing unreadable.
+const EASY_SVG_WIDE_RATIO = 2;
+
+// Width by height from the viewBox, or '' for an icon that keeps the square box.
+/** @return string */
+function easy_svg_icon_wide_ratio( $markup ) {
+    $attr = easy_svg_root_attribute( $markup, 'viewBox' );
+    $box  = null === $attr ? array() : preg_split( '/[\s,]+/', trim( $attr['value'] ) );
+    if ( ! is_array( $box ) || 4 !== count( $box ) || array_filter( $box, 'is_numeric' ) !== $box || (float) $box[3] <= 0 ) {
+        return '';
+    }
+    $ratio = (float) $box[2] / (float) $box[3];
+    if ( $ratio < EASY_SVG_WIDE_RATIO || ! is_finite( $ratio ) ) {
+        return '';
+    }
+    // number_format, so no locale and no exponent reaches the stylesheet.
+    return rtrim( rtrim( number_format( $ratio, 3, '.', '' ), '0' ), '.' );
+}
+
+// Zero specificity, so a theme wins; max-width keeps a wide icon on a phone screen, min-width keeps a flex row from squeezing it to nothing.
 function easy_svg_icon_size_css() {
-    return ':where(svg.easy-svg-icon){width:var(--easy-svg-icon-size,1em);height:var(--easy-svg-icon-size,1em)}';
+    return ':where(svg.easy-svg-icon){width:var(--easy-svg-icon-size,1em);height:var(--easy-svg-icon-size,1em)}'
+        . ':where(svg.easy-svg-icon-wide){width:var(--easy-svg-icon-size,calc(1em*var(--easy-svg-icon-ratio,1)));min-width:var(--easy-svg-icon-size,1em);max-width:100%}';
 }
 
 // Only ever calls easy_svg_icon(), so there is no second way for bytes onto a page.
@@ -1323,6 +1350,80 @@ function easy_svg_xml_case( $markup ) {
     );
 }
 
+// One name for each colour. Black and the text colour are one paint here: inside an image file currentColor is black.
+/** @return string */
+function easy_svg_paint_name( $value ) {
+    $value = (string) preg_replace( '/\s+/', '', strtolower( (string) $value ) );
+    $value = (string) preg_replace( '/\A#([0-9a-f])([0-9a-f])([0-9a-f])\z/', '#$1$1$2$2$3$3', $value );
+    $same  = array( '#000000' => 'currentcolor', 'black' => 'currentcolor', 'rgb(0,0,0)' => 'currentcolor', 'white' => '#ffffff', 'rgb(255,255,255)' => '#ffffff' );
+    return $same[ $value ] ?? $value;
+}
+
+/**
+ * @param array{fill:string,stroke:string} $paint What the parent hands down.
+ * @return array<string,bool>
+ */
+function easy_svg_paints( DOMElement $el, array $paint = array( 'fill' => 'currentcolor', 'stroke' => 'none' ) ) {
+    $name  = strtolower( (string) $el->localName );
+    $draws = in_array( $name, array( 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'use' ), true );
+    // Anything else, a gradient or a clip path for one, paints nothing by itself.
+    if ( ! $draws && ! in_array( $name, array( 'svg', 'g', 'a', 'switch' ), true ) ) {
+        return array();
+    }
+    foreach ( array_keys( $paint ) as $key ) {
+        $own = $el->getAttribute( $key );
+        if ( 1 === preg_match( '/(?<![\w-])' . $key . '\s*:\s*([^;]+)/i', $el->getAttribute( 'style' ), $m ) ) {
+            $own = $m[1];
+        }
+        if ( '' !== trim( $own ) && 'inherit' !== strtolower( trim( $own ) ) ) {
+            $paint[ $key ] = easy_svg_paint_name( $own );
+        }
+    }
+    $found = $draws ? array_fill_keys( array_diff( $paint, array( 'none', 'transparent' ) ), true ) : array();
+    foreach ( $el->childNodes as $child ) {
+        if ( $child instanceof DOMElement ) {
+            $found += easy_svg_paints( $child, $paint );
+        }
+    }
+    return $found;
+}
+
+// A mask keeps the outline only, so a drawing of two colours would lose what the second one says.
+/** @return bool */
+function easy_svg_has_colours( $markup ) {
+    if ( ! class_exists( 'DOMDocument' ) || '' === (string) $markup ) {
+        return false;
+    }
+    $doc  = new DOMDocument();
+    $was  = libxml_use_internal_errors( true );
+    $read = $doc->loadXML( (string) $markup, LIBXML_NONET );
+    libxml_clear_errors();
+    libxml_use_internal_errors( $was );
+    if ( ! $read || ! $doc->documentElement instanceof DOMElement ) {
+        return false;
+    }
+    $paints = array_map( 'strval', array_keys( easy_svg_paints( $doc->documentElement ) ) );
+    return count( $paints ) > 1 || array() !== preg_grep( '/^url\(/', $paints );
+}
+
+// What a wide kept icon needs beside its rule; '' for every other icon, whose rules must not change by a byte.
+/**
+ * @param string[] $selectors Checked against EASY_SVG_KEPT_SELECTOR_PATTERN.
+ * @return string
+ */
+function easy_svg_kept_wide_css( array $selectors, $markup ) {
+    $ratio = easy_svg_icon_wide_ratio( $markup );
+    if ( '' === $ratio ) {
+        return '';
+    }
+    $any   = ':is(' . implode( ',', $selectors ) . ')';
+    $width = 'width:min(' . $ratio . 'em,100vw);max-width:100%';
+    // A builder gives the element of this class a square box of its own, and the drawing would run out of it.
+    return '.esvg-icon' . $any . ':not(#easy-svg-wide){' . $width . '}'
+        . $any . ':not(#easy-svg-wide)::before{' . $width . ';min-width:1em;-webkit-mask-size:100% 100%;mask-size:100% 100%'
+        . ( easy_svg_has_colours( $markup ) ? ';background:var(--easy-svg-kept) center/100% 100% no-repeat;-webkit-mask-image:none;mask-image:none' : '' ) . '}';
+}
+
 function easy_svg_kept_icon_css( $kept ) {
     if ( ! is_array( $kept ) ) {
         return '';
@@ -1339,7 +1440,7 @@ function easy_svg_kept_icon_css( $kept ) {
             if ( '' === $markup ) {
                 continue;
             }
-            $rule = implode( ',', $selectors ) . '{--easy-svg-kept:url("data:image/svg+xml;base64,' . base64_encode( $markup ) . '")}';
+            $rule = implode( ',', $selectors ) . '{--easy-svg-kept:url("data:image/svg+xml;base64,' . base64_encode( $markup ) . '")}' . easy_svg_kept_wide_css( $selectors, $markup );
             if ( strlen( $rules ) + strlen( $rule ) > EASY_SVG_KEPT_CSS_BUDGET ) {
                 break 2;
             }
@@ -1360,7 +1461,7 @@ function easy_svg_kept_icon_css( $kept ) {
 const EASY_SVG_KEPT_CSS_FOLDER = 'easy-svg-kept-icons';
 
 // Raise when easy_svg_kept_icon_css() writes different rules, so every site builds its file anew.
-const EASY_SVG_KEPT_CSS_FORMAT = 1;
+const EASY_SVG_KEPT_CSS_FORMAT = 2;
 
 // Seconds a replaced file stays for pages a full-page cache built with it, counted from its replacement.
 const EASY_SVG_KEPT_CSS_KEEP = 604800;

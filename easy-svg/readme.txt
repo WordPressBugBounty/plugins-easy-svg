@@ -4,7 +4,7 @@ Tags: svg, svg upload, icons, icon block, sanitize
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 5.1.1
+Stable tag: 5.1.2
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -156,7 +156,7 @@ An icon with a `label` is announced to screen readers with that name. The PHP fu
 
 = How big is an icon? =
 
-An icon from `easy_svg_icon()` or the shortcode is 1em square, so it follows the text around it. Pass `size` for a fixed size, `easy_svg_icon( 'easy-svg/heart', [ 'size' => '24px' ] )` or `[easy_svg_icon name="easy-svg/heart" size="24px"]`, or set it in your stylesheet: `.my-button { --easy-svg-icon-size: 1.5rem; }`. `size` takes a number with `px`, `em`, `rem` or `%`, and a plain number such as `24` means pixels; any other value draws the icon at the 1em default. Pass `'size' => ''` to leave the size to your own CSS entirely. An SVG that brings its own `width` and `height` keeps them. The icon takes the colour of the text around it, unless the SVG sets a fill of its own.
+An icon from `easy_svg_icon()` or the shortcode is 1em square, so it follows the text around it. Pass `size` for a fixed size, `easy_svg_icon( 'easy-svg/heart', [ 'size' => '24px' ] )` or `[easy_svg_icon name="easy-svg/heart" size="24px"]`, or set it in your stylesheet: `.my-button { --easy-svg-icon-size: 1.5rem; }`. `size` takes a number with `px`, `em`, `rem` or `%`, and a plain number such as `24` means pixels; any other value draws the icon at the 1em default. An icon at least twice as wide as it is high, such as a badge, is 1em high without a `size` and gets the width its `viewBox` asks for. With a `size` it is drawn inside a square of that size, so `size` is then its width. Pass `'size' => ''` to leave the size to your own CSS entirely. An SVG that brings its own `width` and `height` keeps them. The icon takes the colour of the text around it, unless the SVG sets a fill of its own.
 
 = Do my icons stay when I change theme or page builder? =
 
@@ -263,6 +263,10 @@ Easy SVG is built on these open source projects. Thank you.
 
 == Changelog ==
 
+= 5.1.2 (2026-12-26) =
+* Fixed: an icon at least twice as wide as high, such as a badge, keeps its shape and is readable in the shortcode and in `easy_svg_icon()`.
+* Fixed: wide icons your page builder shows stay readable, in their own colours, after you switch off the add-on they came from.
+
 = 5.1.1 (2026-12-22) =
 * Security: damaged SVG files are refused earlier and with less server load.
 * Security: stored icon sets stay protected while the plugin that made them is switched off. Only administrators can change or delete them.
@@ -364,6 +368,9 @@ Easy SVG is built on these open source projects. Thank you.
 Older versions: see the "Advanced View" of this plugin on WordPress.org.
 
 == Upgrade Notice ==
+
+= 5.1.2 =
+Wide icons such as badges keep their shape and are readable.
 
 = 5.1.1 =
 Security and performance: damaged and extremely large SVG files are refused earlier. We recommend this update for every site.
